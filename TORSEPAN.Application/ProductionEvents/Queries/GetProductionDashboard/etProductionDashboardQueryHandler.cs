@@ -31,8 +31,14 @@ public sealed class GetProductionDashboardQueryHandler
         var tehranNow = DateTime.UtcNow.AddHours(3.5);
         var calendar = new PersianCalendar();
         var year = calendar.GetYear(tehranNow); var month = calendar.GetMonth(tehranNow);
-        var selectedTehran = request.SelectedDate?.Date ?? tehranNow.Date;
-        if (calendar.GetYear(selectedTehran) != year || calendar.GetMonth(selectedTehran) != month)
+        var selectedTehran = request.SelectedDate is { Year: >= 1900 and <= 9998 } date
+            ? date.Date : tehranNow.Date;
+        if (request.Section == DashboardSection.Daily)
+        {
+            year = calendar.GetYear(selectedTehran);
+            month = calendar.GetMonth(selectedTehran);
+        }
+        else if (calendar.GetYear(selectedTehran) != year || calendar.GetMonth(selectedTehran) != month)
             selectedTehran = tehranNow.Date;
         var selectedDay = calendar.GetDayOfMonth(selectedTehran);
         var monthStartTehran = calendar.ToDateTime(year, month, 1, 0, 0, 0, 0);

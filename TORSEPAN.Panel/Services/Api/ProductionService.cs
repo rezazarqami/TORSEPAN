@@ -16,7 +16,7 @@ public sealed class ProductionService
     {
         var query = new List<string>();
         if (section != "all") query.Add("section=" + Uri.EscapeDataString(section));
-        if (selectedDate.HasValue) query.Add($"date={selectedDate:yyyy-MM-dd}");
+        if (selectedDate.HasValue) query.Add("date=" + selectedDate.Value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
         return await _api.GetAsync<ProductionDashboardDto>(
             "production/dashboard" + (query.Count == 0 ? string.Empty : "?" + string.Join("&", query)),
             cancellationToken: cancellationToken);

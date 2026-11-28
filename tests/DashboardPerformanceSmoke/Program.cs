@@ -94,8 +94,14 @@ Check(daily.Queues.Count==0&&daily.MonthlyUserOperations.Count==0&&meter.Command
 meter.Reset();var monthly=await handler.Handle(new(null,DashboardSection.Monthly),default);
 Check(JsonSerializer.Serialize(monthly.MonthlyUserOperations)==JsonSerializer.Serialize(full.MonthlyUserOperations),"lazy monthly tab exactly matches full report");
 Check(monthly.Queues.Count==0&&monthly.DailyUserOperations.Count==0&&meter.Commands==1,"monthly tab issues only its period query");
-var previousMonth=calendar.AddMonths(local,-1);var normalized=await handler.Handle(new(previousMonth,DashboardSection.Daily),default);
-Check(JsonSerializer.Serialize(normalized.DailyUserOperations)==JsonSerializer.Serialize(daily.DailyUserOperations),"out-of-month selected dates retain existing normalization");
+var previousMonth=calendar.AddMonths(local,-1);
+var historical=await handler.Handle(new(previousMonth,DashboardSection.Daily),default);
+Check(historical.PersianYear==calendar.GetYear(previousMonth)&&historical.PersianMonth==calendar.GetMonth(previousMonth)
+    &&historical.SelectedPersianDay==calendar.GetDayOfMonth(previousMonth),"daily calendar accepts a day in an earlier Persian month");
+var unchangedMonthly=await handler.Handle(new(previousMonth,DashboardSection.Monthly),default);
+Check(unchangedMonthly.PersianMonth==calendar.GetMonth(local)
+    &&JsonSerializer.Serialize(unchangedMonthly.MonthlyUserOperations)==JsonSerializer.Serialize(monthly.MonthlyUserOperations),
+    "historical calendar navigation leaves the monthly report on the current month");
 Console.WriteLine("PASS dashboard fixture");
 static void Check(bool ok,string message){if(!ok)throw new Exception(message);Console.WriteLine("PASS "+message);}
 sealed class QueryMeter:DbCommandInterceptor,IMaterializationInterceptor {

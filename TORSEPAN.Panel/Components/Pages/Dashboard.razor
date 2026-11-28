@@ -4,7 +4,6 @@
 @inject ProductionService ProductionService
 @inject NavigationManager Navigation
 @using System.Net
-@using System.Globalization
 
 <PageTitle>TORSEPAN · WORKSHOP</PageTitle>
 <span data-torsepan-startup-ready hidden></span>
@@ -134,27 +133,19 @@ else
     {
     <div>
         <Card>
-            <div class="dashboard-panel-heading mb-3"><span class="dashboard-eyebrow">نمای روزانه</span><h4 class="mb-1">تقویم @_calendar.CurrentPersianMonthTitle</h4><p>برای دیدن عملکرد، یک روز را انتخاب کنید.</p></div>
-            <div class="dashboard-calendar" dir="rtl">
-                @foreach(var title in WeekTitles){<div class="calendar-weekday">@title</div>}
-                @for(var i=0;i<_calendar.FirstDayOffset;i++){<div></div>}
-                @for(var day=1;day<=_calendar.DaysInMonth;day++)
-                {
-                    var selectedDay = day;
-                    <button class="calendar-day @(day == _calendar.SelectedPersianDay ? "selected" : "")" disabled="@_dayLoading" @onclick="() => SelectDayAsync(selectedDay)">@day</button>
-                }
-            </div>
-            <div class="daily-performance mt-4">
-                <h5 class="mb-2">عملکرد روز @_calendar.SelectedPersianDay @_calendar.CurrentPersianMonthTitle</h5>
-                @if (_dayLoading)
-                { <div class="daily-loading"><span class="spinner-border spinner-border-sm text-success"></span><span>در حال دریافت عملکرد روز...</span></div> }
-                else if (!_calendarLoaded)
-                { <div class="text-muted py-3">عملکرد روز هنوز دریافت نشده است.</div> }
-                else
-                {
-                    <DailyProductionSummary Operations="@_calendar.DailyUserOperations" />
-                }
-            </div>
+            <ProductionCalendar Data="@_calendar" Busy="@_dayLoading" DateSelected="SelectCalendarDateAsync" />
+            @if (_dayLoading)
+            {
+                <div class="daily-loading" role="status"><span class="spinner-border spinner-border-sm"></span> در حال دریافت عملکرد روز…</div>
+            }
+            else if (!_calendarLoaded)
+            {
+                <button class="btn btn-outline-light btn-sm" @onclick="() => LoadCalendarAsync()">تلاش دوباره</button>
+            }
+            else
+            {
+                <DailyProductionSummary Operations="@_calendar.DailyUserOperations" DayLabel="@ProductionCalendar.SelectedDayLabel(_calendar)" />
+            }
     </Card>
     </div>
     }
@@ -196,7 +187,6 @@ else
     private bool _disposed;
     private readonly CancellationTokenSource _lifetime = new();
     private IEnumerable<UserMonthlyGroup> MonthlyUsers => _performance.MonthlyUserOperations.GroupBy(x=>new{x.UserName,x.DisplayOrder}).OrderBy(x=>x.Key.DisplayOrder).ThenBy(x=>x.Key.UserName).Select(x=>new UserMonthlyGroup(x.Key.UserName,x.ToList()));
-    private static readonly string[] WeekTitles = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
     private sealed record UserMonthlyGroup(string UserName,List<MonthlyUserOperationDto> Operations);
     private static string QueueIconPath(string stage) => stage.Contains("دیمپل") ? "M12 3c-3 0-3 4-5 5s-5 2-5 6a5 5 0 0 0 8 4c2 3 7 3 9 0s2-7-1-9c-2-1-3-6-6-6ZM8 11h.01M15 12h.01M12 16h.01" :
         stage.Contains("شیپ") ? "m14 3 7 7-3 3-3-3L6 21l-3-3L14 7l-3-1Z" :
@@ -253,11 +243,10 @@ else
         finally { _dayLoading = false; }
     }
 
-    private async Task SelectDayAsync(int day)
+    private async Task SelectCalendarDateAsync(DateTime date)
     {
-        if (_dayLoading || day == _calendar.SelectedPersianDay && _calendarLoaded) return;
+        if (_dayLoading) return;
         _detailError = null;
-        var date = new PersianCalendar().ToDateTime(_calendar.PersianYear, _calendar.PersianMonth, day, 0, 0, 0, 0);
         await LoadCalendarAsync(date);
     }
 

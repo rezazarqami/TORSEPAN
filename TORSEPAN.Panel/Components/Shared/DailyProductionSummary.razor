@@ -1,4 +1,5 @@
-<div dir="rtl">
+<div class="daily-production-summary" dir="rtl">
+    <h5 class="day-heading"><span aria-hidden="true"><ThemeIcon Name="calendar" /></span> عملکرد روز @DayLabel</h5>
     @if (Operations.Count == 0)
     {
         <p class="empty-day">در این روز عملیاتی ثبت نشده است.</p>
@@ -11,7 +12,7 @@
             {
                 <details class="user-card">
                     <summary>
-                        <strong>@user.Key.UserName</strong>
+                        <strong class="user-name"><span aria-hidden="true"><ThemeIcon Name="users" /></span>@user.Key.UserName</strong>
                         @foreach (var operation in user)
                         {
                             <span class="user-operation"><span>@operation.Operation</span><b>@operation.Count</b></span>
@@ -38,8 +39,9 @@
         </div>
     }
 
-    <table class="day-table">
-        <caption>خلاصهٔ عملیات روز</caption>
+    <div class="day-table-panel">
+        <h6 id="daily-operation-table-title"><span aria-hidden="true"><ThemeIcon Name="layers" /></span> خلاصه عملیات روز</h6>
+        <table class="day-table" aria-labelledby="daily-operation-table-title">
         <thead>
             <tr><th scope="col">عملیات</th><th scope="col">تعداد</th><th scope="col">کدها</th></tr>
         </thead>
@@ -47,7 +49,10 @@
             @foreach (var (title, count, codes) in SummaryRows())
             {
                 <tr>
-                    <th scope="row">@title</th>
+                    <th scope="row"><span class="operation-label">
+                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@OperationIcon(title)" /></svg>
+                        <span>@title</span>
+                    </span></th>
                     <td>@count</td>
                     <td>
                         <div class="codes">
@@ -64,12 +69,24 @@
                 </tr>
             }
         </tbody>
-    </table>
+        </table>
+    </div>
 </div>
 
 @code {
     [Parameter, EditorRequired]
     public IReadOnlyList<MonthlyUserOperationDto> Operations { get; set; } = [];
+
+    [Parameter, EditorRequired]
+    public string DayLabel { get; set; } = "";
+
+    private static string OperationIcon(string title) => title.Split(' ')[0] switch
+    {
+        "دیمپل" => "M3 18h18M5 15a7 7 0 0 1 14 0v1H5zm7-10v3",
+        "شیپ" => "m3 9 9-5 9 5-9 5zm0 5 9 5 9-5",
+        "پخت" => "M12 2c2 6 8 8 8 13a8 8 0 1 1-16 0c0-3 2-6 4-8-.2 4 1.4 5 2 5 1-2 2-5 2-10Z",
+        _ => "M5 3v5m0 4v9m7-18v10m0 4v4m7-18v2m0 4v12M2 8h6v4H2zm7 5h6v4H9zm7-8h6v4h-6z"
+    };
 
     private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "فاین تیون"];
 

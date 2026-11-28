@@ -207,3 +207,15 @@ test('daily dashboard reports separate bake sides and fine-tuned instrument code
  });
  assert.equal(monthlyUserOperations.find(row=>row.operation==='پخت').count,2);
 });
+
+test('offline daily dashboard opens a historical Persian month and uses its actual weekday',()=>{
+ const state=fixture(),day='2026-09-01T10:00:00Z',bowl=state.snapshot.bowls[0];
+ state.snapshot.workspace.sections.events=[
+  {id:id(88),bowlId:bowl.id,action:4,result:1,userId:id(1),eventDate:day,description:'Completed'}
+ ];
+ const h=harness(state);
+ const daily=h.request('GET','production/dashboard?section=daily&date=2026-09-01').value;
+ assert.deepEqual([daily.persianYear,daily.persianMonth,daily.selectedPersianDay,daily.firstDayOffset],[1405,6,10,1]);
+ assert.deepEqual(daily.dailyUserOperations[0].codes,[bowl.code]);
+ assert.equal(h.request('GET','production/dashboard?date=2026-09-01').value.persianMonth,7);
+});

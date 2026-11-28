@@ -1,0 +1,59 @@
+@using System.Globalization
+
+@if (Data.PersianYear > 0 && Data.PersianMonth > 0)
+{
+    var first = Persian.ToDateTime(Data.PersianYear, Data.PersianMonth, 1, 0, 0, 0, 0);
+    <section class="production-calendar" dir="rtl" aria-label="تقویم عملکرد تولید" aria-busy="@Busy">
+        <div class="production-calendar-heading">
+            <button type="button" class="month-arrow" aria-label="ماه بعد" disabled="@(Busy || first.Year >= 9998)" @onclick="() => DateSelected.InvokeAsync(Persian.AddMonths(first, 1))">›</button>
+            <div>
+                <span>نمای روزانه</span>
+                <h4>تقویم @PersianDigits(Data.CurrentPersianMonthTitle)</h4>
+                <p>برای دیدن عملکرد، یک روز را انتخاب کنید.</p>
+            </div>
+            <button type="button" class="month-arrow" aria-label="ماه قبل" disabled="@(Busy || first.Year <= 1900)" @onclick="() => DateSelected.InvokeAsync(Persian.AddMonths(first, -1))">‹</button>
+        </div>
+        <div class="production-calendar-grid">
+            @foreach (var (fa, en) in Weekdays)
+            {
+                <div class="production-weekday"><strong>@fa</strong><span lang="en" dir="ltr">@en</span></div>
+            }
+            @for (var i = 0; i < ((int)first.DayOfWeek + 1) % 7; i++)
+            {
+                <span aria-hidden="true"></span>
+            }
+            @for (var day = 1; day <= Persian.GetDaysInMonth(Data.PersianYear, Data.PersianMonth); day++)
+            {
+                var date = first.AddDays(day - 1);
+                var selected = day == Data.SelectedPersianDay;
+                var gregorian = date.ToString("d MMM", CultureInfo.InvariantCulture);
+                var dayLabel = PersianDigits($"{day} {Data.CurrentPersianMonthTitle}");
+                <button type="button" class="production-calendar-day @(selected ? "selected" : null)" aria-pressed="@selected"
+                        aria-label="@($"{dayLabel}، {date.ToString("d MMMM yyyy", CultureInfo.InvariantCulture)}")"
+                        disabled="@Busy" @onclick="() => DateSelected.InvokeAsync(date)">
+                    <strong>@PersianDigits(day)</strong>
+                    <span lang="en" dir="ltr">@gregorian</span>
+                </button>
+            }
+        </div>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public ProductionDashboardDto Data { get; set; } = new();
+    [Parameter] public bool Busy { get; set; }
+    [Parameter] public EventCallback<DateTime> DateSelected { get; set; }
+
+    private static readonly PersianCalendar Persian = new();
+    private static readonly (string, string)[] Weekdays =
+        [("شنبه", "Sat"), ("یکشنبه", "Sun"), ("دوشنبه", "Mon"), ("سه‌شنبه", "Tue"),
+         ("چهارشنبه", "Wed"), ("پنجشنبه", "Thu"), ("جمعه", "Fri")];
+
+    public static string SelectedDayLabel(ProductionDashboardDto data) =>
+        PersianDigits($"{data.SelectedPersianDay} {data.CurrentPersianMonthTitle}");
+
+    private static string PersianDigits(int value) => PersianDigits(value.ToString(CultureInfo.InvariantCulture));
+
+    private static string PersianDigits(string value) =>
+        string.Concat(value.Select(c => c is >= '0' and <= '9' ? (char)('۰' + c - '0') : c));
+}

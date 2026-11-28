@@ -5,7 +5,6 @@
 @inject ProductionService ProductionService
 @inject NavigationManager Navigation
 @using System.Net
-@using System.Globalization
 
 <PageTitle>TORSEPAN · WORKSHOP</PageTitle>
 <div class="workshop-panorama" role="img" aria-label="نمای کارگاه تورسپن در غروب"></div>
@@ -133,25 +132,15 @@ else
     {
     <div>
         <Card>
-            <div class="dashboard-panel-heading mb-3"><span class="dashboard-eyebrow">نمای روزانه</span><h4 class="mb-1">تقویم @_dashboard.CurrentPersianMonthTitle</h4><p>برای دیدن عملکرد، یک روز را انتخاب کنید.</p></div>
-            <div class="dashboard-calendar" dir="rtl">
-                @foreach(var title in WeekTitles){<div class="calendar-weekday">@title</div>}
-                @for(var i=0;i<_dashboard.FirstDayOffset;i++){<div></div>}
-                @for(var day=1;day<=_dashboard.DaysInMonth;day++)
-                {
-                    var selectedDay = day;
-                    <button class="calendar-day @(day == _dashboard.SelectedPersianDay ? "selected" : "")" disabled="@_dayLoading" @onclick="() => SelectDayAsync(selectedDay)">@day</button>
-                }
-            </div>
-            <div class="daily-performance mt-4">
-                <h5 class="mb-2">عملکرد روز @_dashboard.SelectedPersianDay @_dashboard.CurrentPersianMonthTitle</h5>
-                @if (_dayLoading)
-                { <div class="daily-loading"><span class="spinner-border spinner-border-sm text-success"></span><span>در حال دریافت عملکرد روز...</span></div> }
-                else
-                {
-                    <DailyProductionSummary Operations="@_dashboard.DailyUserOperations" />
-                }
-            </div>
+            <ProductionCalendar Data="@_calendar" Busy="@_dayLoading" DateSelected="SelectCalendarDateAsync" />
+            @if (_dayLoading)
+            {
+                <div class="daily-loading" role="status"><span class="spinner-border spinner-border-sm"></span> در حال دریافت عملکرد روز…</div>
+            }
+            else
+            {
+                <DailyProductionSummary Operations="@_calendar.DailyUserOperations" DayLabel="@ProductionCalendar.SelectedDayLabel(_calendar)" />
+            }
     </Card>
     </div>
     }
@@ -178,12 +167,11 @@ else
     private enum DashboardTab { Queues, Calendar, Performance }
     private DashboardTab _activeTab = DashboardTab.Queues;
     private bool _loading = true;
-    private ProductionDashboardDto _dashboard = new();
+    private ProductionDashboardDto _dashboard = new(), _calendar = new();
     private string _productionCode = string.Empty;
     private string? _error;
     private bool _dayLoading;
     private IEnumerable<UserMonthlyGroup> MonthlyUsers => _dashboard.MonthlyUserOperations.GroupBy(x=>new{x.UserName,x.DisplayOrder}).OrderBy(x=>x.Key.DisplayOrder).ThenBy(x=>x.Key.UserName).Select(x=>new UserMonthlyGroup(x.Key.UserName,x.ToList()));
-    private static readonly string[] WeekTitles = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
     private sealed record UserMonthlyGroup(string UserName,List<MonthlyUserOperationDto> Operations);
     private static string QueueIconPath(string stage) => stage.Contains("دیمپل") ? "M12 3c-3 0-3 4-5 5s-5 2-5 6a5 5 0 0 0 8 4c2 3 7 3 9 0s2-7-1-9c-2-1-3-6-6-6ZM8 11h.01M15 12h.01M12 16h.01" :
         stage.Contains("شیپ") ? "m14 3 7 7-3 3-3-3L6 21l-3-3L14 7l-3-1Z" :
@@ -203,7 +191,11 @@ else
     {
         _loading = true;
         _error = null;
-        try { _dashboard = await ProductionService.GetDashboardAsync() ?? new(); }
+        try
+        {
+            _dashboard = await ProductionService.GetDashboardAsync() ?? new();
+            _calendar = _dashboard;
+        }
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         { Navigation.NavigateTo("/login", true); }
         catch
@@ -211,15 +203,12 @@ else
         finally { _loading = false; }
     }
 
-    private async Task SelectDayAsync(int day)
+    private async Task SelectCalendarDateAsync(DateTime date)
     {
-        if (_dayLoading || day == _dashboard.SelectedPersianDay) return;
+        if (_dayLoading) return;
         _dayLoading = true;
-        try
-        {
-            var date = new PersianCalendar().ToDateTime(_dashboard.PersianYear, _dashboard.PersianMonth, day, 0, 0, 0, 0);
-            _dashboard = await ProductionService.GetDashboardAsync(date) ?? new();
-        }
+        _error = null;
+        try { _calendar = await ProductionService.GetDashboardAsync(date, section: "daily") ?? new(); }
         catch { _error = "نمایش عملکرد روز انتخاب‌شده انجام نشد."; }
         finally { _dayLoading = false; }
     }
