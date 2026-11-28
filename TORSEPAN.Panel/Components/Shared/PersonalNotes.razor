@@ -1,0 +1,183 @@
+@inject PersonalWorkspaceService Workspace
+@using System.Net
+
+<section class="notes" dir="rtl" aria-label="یادداشت‌های شخصی">
+    @if (OperatingSystem.IsBrowser())
+    {
+        <p role="status">یادداشت‌ها از نسخهٔ آنلاین پنل در دسترس‌اند.</p>
+    }
+    else
+    {
+        <div class="notes-toolbar">
+            <input type="search" aria-label="جست‌وجوی یادداشت‌ها" placeholder="جست‌وجوی یادداشت‌ها" @bind="_search" @bind:event="oninput" />
+            <button type="button" class="notes-primary" disabled="@(_loading || _busy || _editing || !_loaded)" @onclick="() => Open()">＋ یادداشت جدید</button>
+        </div>
+        @if (_error is not null)
+        {
+            <p class="notes-error" role="alert">@_error
+                @if (!_loaded)
+                {
+                    <button type="button" disabled="@_loading" @onclick="LoadAsync">تلاش دوباره</button>
+                }
+            </p>
+        }
+        @if (_editing)
+        {
+            <form class="note-editor" @onsubmit="SaveAsync" @onsubmit:preventDefault>
+                <h2>@(_selected is null ? "یادداشت جدید" : "ویرایش یادداشت")</h2>
+                <label>عنوان (اختیاری)
+                    <input dir="auto" maxlength="120" disabled="@_busy" @bind="_title" @bind:event="oninput" />
+                </label>
+                <label>متن یادداشت
+                    <textarea @ref="_bodyInput" dir="auto" rows="7" maxlength="12000" required disabled="@_busy" @bind="_body" @bind:event="oninput"></textarea>
+                </label>
+                @if (_confirmDelete)
+                {
+                    <div class="note-actions" role="group" aria-label="تأیید حذف">
+                        <span>این یادداشت حذف شود؟</span>
+                        <button type="button" class="notes-danger" disabled="@_busy" @onclick="DeleteAsync">بله، حذف شود</button>
+                        <button type="button" disabled="@_busy" @onclick="() => _confirmDelete = false">انصراف</button>
+                    </div>
+                }
+                else
+                {
+                    <div class="note-actions">
+                        <button class="notes-primary" type="submit" disabled="@(_busy || string.IsNullOrWhiteSpace(_body))">ذخیره</button>
+                        <button type="button" disabled="@_busy" @onclick="Close">بستن</button>
+                        @if (_selected is not null)
+                        {
+                            <button type="button" class="notes-danger" disabled="@_busy" @onclick="() => _confirmDelete = true">حذف</button>
+                        }
+                    </div>
+                }
+            </form>
+        }
+        @if (_loading)
+        {
+            <p role="status">در حال دریافت یادداشت‌ها…</p>
+        }
+        else if (_loaded)
+        {
+            var visible = VisibleNotes().ToList();
+            @if (visible.Count == 0)
+            {
+                <p role="status">@(_notes.Count == 0 ? "هنوز یادداشتی ثبت نکرده‌اید." : "یادداشتی با این عبارت پیدا نشد.")</p>
+            }
+            else
+            {
+                <div class="notes-grid">
+                    @foreach (var note in visible)
+                    {
+                        <button @key="note.Id" type="button" class="note-tile" disabled="@(_busy || _editing)" @onclick="() => Open(note)">
+                            <span class="note-preview" dir="auto">@note.Body</span>
+                            <strong dir="auto">@(note.Title.Length == 0 ? "بدون عنوان" : note.Title)</strong>
+                            <time datetime="@note.UpdatedUtc.ToString("O")">@PersianDateTime.FormatDate(note.UpdatedUtc)</time>
+                        </button>
+                    }
+                </div>
+            }
+        }
+    }
+</section>
+
+@code {
+    private List<PersonalNoteDto> _notes = [];
+    private PersonalNoteDto? _selected;
+    private bool _loading, _loaded, _busy, _editing, _confirmDelete;
+    private string _search = "", _title = "", _body = "";
+    private string? _error;
+    private ElementReference _bodyInput;
+    private bool _focusEditor;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEditor) return;
+        _focusEditor = false;
+        await _bodyInput.FocusAsync();
+    }
+
+    protected override Task OnInitializedAsync() =>
+        OperatingSystem.IsBrowser() ? Task.CompletedTask : LoadAsync();
+
+    private async Task LoadAsync()
+    {
+        _loading = true;
+        _error = null;
+        try
+        {
+            _notes = await Workspace.NotesAsync();
+            _loaded = true;
+        }
+        catch { _error = "دریافت یادداشت‌ها انجام نشد."; }
+        finally { _loading = false; }
+    }
+
+    private IEnumerable<PersonalNoteDto> VisibleNotes()
+    {
+        var search = _search.Trim();
+        return _notes.Where(note => note.Title.Contains(search, StringComparison.OrdinalIgnoreCase)
+            || note.Body.Contains(search, StringComparison.OrdinalIgnoreCase))
+            .OrderByDescending(note => note.UpdatedUtc).ThenBy(note => note.Id);
+    }
+
+    private void Open(PersonalNoteDto? note = null)
+    {
+        _selected = note;
+        _title = note?.Title ?? "";
+        _body = note?.Body ?? "";
+        _error = null;
+        _editing = true;
+        _focusEditor = true;
+    }
+
+    private void Close()
+    {
+        _editing = _confirmDelete = false;
+        _selected = null;
+        _title = _body = "";
+        _error = null;
+    }
+
+    private async Task SaveAsync()
+    {
+        if (_busy || _confirmDelete || string.IsNullOrWhiteSpace(_body)) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            var saved = await Workspace.SaveNoteAsync(_selected?.Id, new(_title, _body, _selected?.Version));
+            _notes.RemoveAll(note => note.Id == saved.Id);
+            _notes.Add(saved);
+            _search = "";
+            Close();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            await LoadAsync();
+            _error = "این یادداشت در جای دیگری تغییر کرده یا حذف شده است. پیش از باز کردن نسخهٔ تازه، متن فعلی را کپی کنید.";
+        }
+        catch { _error = "ذخیره انجام نشد. دوباره تلاش کنید."; }
+        finally { _busy = false; }
+    }
+
+    private async Task DeleteAsync()
+    {
+        if (_busy || !_confirmDelete || _selected is not { } note) return;
+        _busy = true;
+        _error = null;
+        try
+        {
+            await Workspace.DeleteNoteAsync(note.Id, note.Version);
+            _notes.RemoveAll(item => item.Id == note.Id);
+            Close();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.NotFound)
+        {
+            Close();
+            await LoadAsync();
+            _error = "یادداشت تغییر کرده یا قبلاً حذف شده است.";
+        }
+        catch { _error = "حذف یادداشت انجام نشد. دوباره تلاش کنید."; }
+        finally { _busy = false; }
+    }
+}

@@ -11,10 +11,15 @@
     <button class="@(_section == AccountSection.WorkPlan ? "active" : "")" aria-pressed="@(_section == AccountSection.WorkPlan)" @onclick="()=>_section=AccountSection.WorkPlan">برنامهٔ کاری من</button>
     <button class="@(_section == AccountSection.Payroll ? "active" : "")" aria-pressed="@(_section == AccountSection.Payroll)" @onclick="()=>_section=AccountSection.Payroll">دستمزد من</button>
     <button class="@(_section == AccountSection.Security ? "active" : "")" aria-pressed="@(_section == AccountSection.Security)" @onclick="()=>_section=AccountSection.Security">تنظیمات امنیتی</button>
+    <button class="@(_section == AccountSection.Notes ? "active" : "")" aria-pressed="@(_section == AccountSection.Notes)" @onclick="()=>_section=AccountSection.Notes">یادداشت‌ها</button>
 </nav>
 @if (_section == AccountSection.WorkPlan)
 {
     <WorkPlanBoard Mine="true" />
+}
+else if (_section == AccountSection.Notes)
+{
+    <PersonalNotes />
 }
 else if (_section == AccountSection.Security)
 {
@@ -96,7 +101,7 @@ else
     private MyPayrollDto? _payroll;
     private OwnProfileDto? _profile;
     private bool _loading,_busy;
-    private enum AccountSection { Performance, WorkPlan, Payroll, Security }
+    private enum AccountSection { Performance, WorkPlan, Payroll, Security, Notes }
     private AccountSection _section = AccountSection.Performance;
     private readonly string _avatarInputId = $"profile-photo-{Guid.NewGuid():N}";
     private string? _error,_profileError,_notice,_payrollError;

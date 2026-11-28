@@ -1,0 +1,103 @@
+.notes {
+    display: grid;
+    gap: 12px;
+    min-width: 0;
+    color: #e6f0fa;
+}
+.notes-toolbar, .note-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
+.notes-toolbar input {
+    flex: 1 1 130px;
+}
+.notes input, .notes textarea, .notes button {
+    min-width: 0;
+    min-height: 44px;
+    padding: 8px 12px;
+    border: 1px solid #35556f;
+    border-radius: 12px;
+    background: #08263e;
+    color: #e6f0fa;
+}
+.notes button:disabled {
+    cursor: default;
+}
+.notes button:focus-visible, .notes input:focus-visible, .notes textarea:focus-visible {
+    outline: 2px solid #edcc86;
+    outline-offset: 2px;
+}
+.notes .notes-primary {
+    background: #e4c47b;
+    border-color: #e4c47b;
+    color: #10273a;
+    font-weight: 800;
+}
+.notes-primary:disabled {
+    opacity: .65;
+}
+.notes-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+}
+.notes .note-tile {
+    display: grid;
+    align-content: start;
+    gap: 6px;
+    text-align: start;
+    padding: 0 0 10px;
+    overflow: hidden;
+    background: #071e35;
+}
+.note-preview {
+    display: block;
+    height: 7rem;
+    overflow: hidden;
+    padding: 10px;
+    background: #0d2b44;
+    white-space: pre-wrap;
+    unicode-bidi: plaintext;
+    overflow-wrap: anywhere;
+    line-height: 1.55;
+}
+.note-tile strong, .note-tile time {
+    margin-inline: 10px;
+}
+.note-tile strong {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+.note-tile time {
+    color: #b5cce0;
+    font-size: .76rem;
+}
+.note-editor {
+    display: grid;
+    gap: 10px;
+    padding: 14px;
+    border: 1px solid #35556f;
+    border-radius: 16px;
+    background: #071e35;
+}
+.note-editor h2 {
+    font-size: 1rem;
+    margin: 0;
+}
+.note-editor label {
+    display: grid;
+    gap: 4px;
+}
+.notes textarea {
+    resize: vertical;
+    unicode-bidi: plaintext;
+}
+.notes .notes-danger, .notes .notes-error {
+    color: #ffb9bc;
+}
+.notes .notes-danger {
+    border-color: #855365;
+}

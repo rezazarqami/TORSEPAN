@@ -13,6 +13,7 @@ public class TORSEPANDbContext : DbContext
     public DbSet<OfflineDevice> OfflineDevices => Set<OfflineDevice>();
     public DbSet<OfflineReceipt> OfflineReceipts => Set<OfflineReceipt>();
 
+    public DbSet<PersonalNote> PersonalNotes => Set<PersonalNote>();
     public DbSet<WorkPlan> WorkPlans => Set<WorkPlan>();
     public DbSet<User> Users => Set<User>();
     public DbSet<MessagePushKeys> MessagePushKeys => Set<MessagePushKeys>();
@@ -76,6 +77,14 @@ public class TORSEPANDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<PersonalNote>(b =>
+        {
+            b.Property(x => x.Title).HasMaxLength(120);
+            b.Property(x => x.Body).HasMaxLength(12000);
+            b.Property(x => x.Version).IsConcurrencyToken();
+            b.HasIndex(x => new { x.UserId, x.UpdatedUtc });
+            b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<WorkPlan>(b => {
             b.HasKey(x => x.Id);
             b.Property(x => x.EffectiveDate).HasColumnType("date");

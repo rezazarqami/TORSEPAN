@@ -81,6 +81,18 @@ public sealed class PersonalWorkspaceService(ApiClient api)
     public async Task<List<MessageRecipientDto>> RecipientsAsync()=>await api.GetAsync<List<MessageRecipientDto>>("notifications/recipients")??[];
     public async Task SendAsync(Guid id,string title,string body,bool broadcast,Guid? recipient)
     { await api.PostAsync<object,object?>("notifications",new{Id=id,Title=title,Body=body,Broadcast=broadcast,RecipientId=recipient});await RefreshUnreadAsync(); }
+    public async Task<List<PersonalNoteDto>> NotesAsync() =>
+        await api.GetAsync<List<PersonalNoteDto>>("me/notes") ?? [];
+
+    public async Task<PersonalNoteDto> SaveNoteAsync(Guid? id, PersonalNoteWriteDto request) =>
+        (id.HasValue
+            ? await api.PutAsync<PersonalNoteWriteDto, PersonalNoteDto>($"me/notes/{id}", request)
+            : await api.PostAsync<PersonalNoteWriteDto, PersonalNoteDto>("me/notes", request))
+        ?? throw new InvalidOperationException();
+
+    public Task DeleteNoteAsync(Guid id, Guid version) =>
+        api.DeleteAsync($"me/notes/{id}?version={version}");
+
     public Task<OwnProfileDto?> ProfileAsync()=>api.GetAsync<OwnProfileDto>("me/profile");
     public async Task<OwnCredentialsResult> SaveCredentialsAsync(OwnCredentialsDto request)=>await api.PutAccountAsync<OwnCredentialsDto,OwnCredentialsResult>("me/profile/credentials",request)??throw new InvalidOperationException();
     public async Task<OwnAvatarResult> SaveAvatarAsync(byte[]? png)=>await api.PutAccountAsync<object,OwnAvatarResult>("me/profile/avatar",new{PngBase64=png is null?null:Convert.ToBase64String(png)})??throw new InvalidOperationException();

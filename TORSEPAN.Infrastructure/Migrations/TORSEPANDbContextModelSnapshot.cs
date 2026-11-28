@@ -1571,6 +1571,20 @@ namespace TORSEPAN.Infrastructure.Migrations
                     b.ToTable("VirtualScaleDesigns");
                 });
 
+            modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalNote", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<string>("Body").IsRequired().HasMaxLength(12000).HasColumnType("character varying(12000)");
+                    b.Property<string>("Title").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+                    b.Property<DateTime>("UpdatedUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid>("UserId").HasColumnType("uuid");
+                    b.Property<Guid>("Version").IsConcurrencyToken().HasColumnType("uuid");
+
+                    b.HasKey("Id");
+                    b.HasIndex("UserId", "UpdatedUtc");
+                    b.ToTable("PersonalNotes");
+                });
+
             modelBuilder.Entity("TORSEPAN.Domain.Entities.WorkPlan", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1995,6 +2009,15 @@ namespace TORSEPAN.Infrastructure.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalNote", b =>
+                {
+                    b.HasOne("TORSEPAN.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TORSEPAN.Domain.Entities.WorkPlan", b =>
