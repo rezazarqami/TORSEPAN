@@ -54,6 +54,8 @@ Event(bowls[300],instruments[50],ProductionAction.Tune,now,LegacyStockRecord.Pre
 Event(null,instruments[50],ProductionAction.FineTune,now,LegacyStockRecord.Prefix+"historical fine tune",user:6);
 Event(null,instruments[50],ProductionAction.Packaging,now,"Later packaging recorded for opening stock",user:6);
 Event(null,instruments[51],ProductionAction.FineTune,now,"Current fine tune",user:7);
+Event(bowls[0],null,ProductionAction.Furnace,now,"Baked top",user:1);
+Event(bowls[1],null,ProductionAction.Furnace,now,"Baked bottom",user:2);
 
 Event(bowls[202],instruments[1],ProductionAction.Glue,now.AddHours(-1),"Glued with bowl bottom",user:1);
 Event(bowls[203],instruments[1],ProductionAction.Glue,now.AddHours(-1),"Glued with bowl top",user:1);
@@ -73,6 +75,10 @@ foreach(var operations in new[]{full.DailyUserOperations,full.MonthlyUserOperati
  Check(operations.Where(x=>x.Operation=="تیون کاسه رو").Sum(x=>x.Count)==60,"opening-stock tuning history does not contribute to performance");
 }
 Check(full.DailyUserOperations.Where(x=>x.Operation=="چسب").Sum(x=>x.Count)==1,"paired glue events count one instrument");
+Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه رو").Codes.SequenceEqual(new[]{bowls[0].ProductionCode}),"daily bake shows top bowl codes");
+Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه زیر").Codes.SequenceEqual(new[]{bowls[1].ProductionCode}),"daily bake shows bottom bowl codes");
+Check(full.MonthlyUserOperations.Where(x=>x.Operation=="پخت").Sum(x=>x.Count)==2,"monthly bake grouping stays combined");
+Check(full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").Codes.SequenceEqual(new[]{instruments[51].SerialNumber}),"daily fine tune shows the instrument serial");
 var json=JsonSerializer.Serialize(full);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_BASELINE") is {} baseline)await File.WriteAllTextAsync(baseline,json);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_COMPARE") is {} compare)Check(json==await File.ReadAllTextAsync(compare),"optimized full response exactly matches the original handler on the same fixture");

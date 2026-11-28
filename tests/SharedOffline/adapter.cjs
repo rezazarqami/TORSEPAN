@@ -184,3 +184,26 @@ test('opening-stock imports remain in inventory but stay out of daily, monthly a
  const inventory=h.request('GET','production/warehouse').value;
  assert.ok(inventory.some(x=>x.serialNumber==='OPENING-STOCK'));
 });
+
+test('daily dashboard reports separate bake sides and fine-tuned instrument codes',()=>{
+ const state=fixture(),snapshot=state.snapshot,w=snapshot.workspace.sections;
+ const top=snapshot.bowls[0],bottom={...top,id:id(31),code:'BOTTOM-31',type:2};
+ snapshot.bowls.push(bottom);
+ w.handpans.push({id:id(50),serialNumber:'HP-50'});
+ const event=(n,action,ids)=>({
+  id:id(n),action,...ids,userId:id(1),result:1,eventDate:'2026-10-18T10:00:00Z',description:'Completed'
+ });
+ w.events=[
+  event(80,4,{bowlId:top.id}),
+  event(81,4,{bowlId:bottom.id}),
+  event(82,7,{handpanId:id(50),bowlId:top.id})
+ ];
+ const {dailyUserOperations,monthlyUserOperations}=harness(state).request('GET','production/dashboard').value;
+ const daily=Object.fromEntries(dailyUserOperations.map(row=>[row.operation,[row.count,row.codes]]));
+ assert.deepEqual(daily,{
+  'پخت کاسه رو':[1,[top.code]],
+  'پخت کاسه زیر':[1,[bottom.code]],
+  'فاین تیون':[1,['HP-50']]
+ });
+ assert.equal(monthlyUserOperations.find(row=>row.operation==='پخت').count,2);
+});

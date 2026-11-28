@@ -76,7 +76,8 @@ public sealed class GetProductionDashboardQueryHandler
                 PackagingKind = x.Action == ProductionAction.Packaging
                     ? x.BowlId.HasValue ? 2 : 1
                     : 0,
-                BowlType = x.Action is ProductionAction.Dimple or ProductionAction.Shape or ProductionAction.Tune
+                BowlType = ((x.Action is ProductionAction.Dimple or ProductionAction.Shape or ProductionAction.Tune) ||
+                            includeCodes && x.Action == ProductionAction.Furnace)
                     ? x.Bowl == null ? (BowlType?)null : x.Bowl.BowlType
                     : null
             })

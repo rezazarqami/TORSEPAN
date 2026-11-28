@@ -1,0 +1,101 @@
+<div dir="rtl">
+    @if (Operations.Count == 0)
+    {
+        <p class="empty-day">در این روز عملیاتی ثبت نشده است.</p>
+    }
+    else
+    {
+        <div class="user-grid">
+            @foreach (var user in Operations.GroupBy(op => new { op.UserName, op.DisplayOrder })
+                .OrderBy(group => group.Key.DisplayOrder).ThenBy(group => group.Key.UserName))
+            {
+                <details class="user-card">
+                    <summary>
+                        <strong>@user.Key.UserName</strong>
+                        @foreach (var operation in user)
+                        {
+                            <span class="user-operation"><span>@operation.Operation</span><b>@operation.Count</b></span>
+                        }
+                    </summary>
+                    <div class="user-codes">
+                        @foreach (var operation in user)
+                        {
+                            <div>@operation.Operation</div>
+                            <div class="codes">
+                                @foreach (var code in operation.Codes)
+                                {
+                                    <bdi dir="ltr">@(code)</bdi>
+                                }
+                                @if (operation.Codes.Count == 0)
+                                {
+                                    <span>کدها در دسترس نیست</span>
+                                }
+                            </div>
+                        }
+                    </div>
+                </details>
+            }
+        </div>
+    }
+
+    <table class="day-table">
+        <caption>خلاصهٔ عملیات روز</caption>
+        <thead>
+            <tr><th scope="col">عملیات</th><th scope="col">تعداد</th><th scope="col">کدها</th></tr>
+        </thead>
+        <tbody>
+            @foreach (var (title, count, codes) in SummaryRows())
+            {
+                <tr>
+                    <th scope="row">@title</th>
+                    <td>@count</td>
+                    <td>
+                        <div class="codes">
+                            @foreach (var code in codes)
+                            {
+                                <bdi dir="ltr">@(code)</bdi>
+                            }
+                            @if (codes.Count == 0)
+                            {
+                                <span>—</span>
+                            }
+                        </div>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+</div>
+
+@code {
+    [Parameter, EditorRequired]
+    public IReadOnlyList<MonthlyUserOperationDto> Operations { get; set; } = [];
+
+    private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "فاین تیون"];
+
+    private IEnumerable<(string Title, int Count, List<string> Codes)> SummaryRows()
+    {
+        var operations = Operations.ToLookup(op => op.Operation);
+        foreach (var name in SummaryOperations)
+        {
+            if (name is "دیمپل" or "فاین تیون")
+            {
+                yield return BuildRow(name, operations[name].Concat(operations[name + " کاسه رو"])
+                    .Concat(operations[name + " کاسه زیر"]));
+                continue;
+            }
+
+            foreach (var side in new[] { " کاسه رو", " کاسه زیر" })
+            {
+                var title = name + side;
+                yield return BuildRow(title, operations[title]);
+            }
+
+            if (operations.Contains(name))
+                yield return BuildRow(name + " (نوع نامشخص)", operations[name]);
+        }
+    }
+
+    private static (string, int, List<string>) BuildRow(string title, IEnumerable<MonthlyUserOperationDto> operations) =>
+        (title, operations.Sum(op => op.Count), operations.SelectMany(op => op.Codes).ToList());
+}

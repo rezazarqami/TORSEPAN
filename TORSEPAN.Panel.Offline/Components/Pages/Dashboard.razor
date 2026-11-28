@@ -147,14 +147,9 @@ else
                 <h5 class="mb-2">عملکرد روز @_dashboard.SelectedPersianDay @_dashboard.CurrentPersianMonthTitle</h5>
                 @if (_dayLoading)
                 { <div class="daily-loading"><span class="spinner-border spinner-border-sm text-success"></span><span>در حال دریافت عملکرد روز...</span></div> }
-                else if (_dashboard.DailyUserOperations.Count == 0)
-                { <div class="text-center text-muted py-3">در این روز عملیاتی ثبت نشده است.</div> }
                 else
                 {
-                    @foreach(var user in DailyUsers)
-                    {
-                        <div class="daily-user"><strong>@user.UserName</strong><div class="daily-operation-list">@foreach(var op in user.Operations){<section class="daily-operation"><div class="operation-chip"><span>@op.Operation</span><b>@op.Count</b></div><div class="daily-operation-codes" aria-label="کدهای عملیات @op.Operation">@if(op.Codes.Count == 0){<small>کدها در دسترس نیست</small>}else{@foreach(var operationCode in op.Codes){<bdi dir="ltr">@operationCode</bdi>}}</div></section>}</div></div>
-                    }
+                    <DailyProductionSummary Operations="@_dashboard.DailyUserOperations" />
                 }
             </div>
     </Card>
@@ -188,7 +183,6 @@ else
     private string? _error;
     private bool _dayLoading;
     private IEnumerable<UserMonthlyGroup> MonthlyUsers => _dashboard.MonthlyUserOperations.GroupBy(x=>new{x.UserName,x.DisplayOrder}).OrderBy(x=>x.Key.DisplayOrder).ThenBy(x=>x.Key.UserName).Select(x=>new UserMonthlyGroup(x.Key.UserName,x.ToList()));
-    private IEnumerable<UserMonthlyGroup> DailyUsers => _dashboard.DailyUserOperations.GroupBy(x=>new{x.UserName,x.DisplayOrder}).OrderBy(x=>x.Key.DisplayOrder).ThenBy(x=>x.Key.UserName).Select(x=>new UserMonthlyGroup(x.Key.UserName,x.ToList()));
     private static readonly string[] WeekTitles = ["ش", "ی", "د", "س", "چ", "پ", "ج"];
     private sealed record UserMonthlyGroup(string UserName,List<MonthlyUserOperationDto> Operations);
     private static string QueueIconPath(string stage) => stage.Contains("دیمپل") ? "M12 3c-3 0-3 4-5 5s-5 2-5 6a5 5 0 0 0 8 4c2 3 7 3 9 0s2-7-1-9c-2-1-3-6-6-6ZM8 11h.01M15 12h.01M12 16h.01" :

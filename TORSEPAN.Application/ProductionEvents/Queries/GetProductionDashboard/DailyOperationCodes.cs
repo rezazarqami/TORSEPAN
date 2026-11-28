@@ -16,8 +16,8 @@ public static class DailyOperationCodes
         return rows.Select(x =>
         {
             string? code = null;
-            if (x.Action == ProductionAction.Glue && x.HandpanId is Guid glued)
-                code = handpanCodes.GetValueOrDefault(glued) ?? x.Handpan?.SerialNumber;
+            if ((x.Action is ProductionAction.Glue or ProductionAction.FineTune) && x.HandpanId is Guid instrument)
+                code = handpanCodes.GetValueOrDefault(instrument) ?? x.Handpan?.SerialNumber;
             else if (x.BowlId is Guid bowl)
                 code = bowlCodes.GetValueOrDefault(bowl) ?? x.Bowl?.ProductionCode;
             else if (x.HandpanId is Guid handpan)
