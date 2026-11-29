@@ -84,17 +84,39 @@
     {
         "دیمپل" => "M3 18h18M5 15a7 7 0 0 1 14 0v1H5zm7-10v3",
         "شیپ" => "m3 9 9-5 9 5-9 5zm0 5 9 5 9-5",
+        "چسب" => "M4 9h16v11H4zM7 9V6h10v3m-7-3V3h4v3",
+        "کنترل" => "m4 12 5 5L20 6",
+        "بسته‌بندی" => "m3 7 9-4 9 4v10l-9 4-9-4zm0 0 9 4 9-4m-9 4v10",
         "پخت" => "M12 2c2 6 8 8 8 13a8 8 0 1 1-16 0c0-3 2-6 4-8-.2 4 1.4 5 2 5 1-2 2-5 2-10Z",
         _ => "M5 3v5m0 4v9m7-18v10m0 4v4m7-18v2m0 4v12M2 8h6v4H2zm7 5h6v4H9zm7-8h6v4h-6z"
     };
 
-    private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "فاین تیون"];
+    private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "چسب", "فاین تیون", "کنترل کیفیت", "بسته‌بندی"];
 
     private IEnumerable<(string Title, int Count, List<string> Codes)> SummaryRows()
     {
         var operations = Operations.ToLookup(op => op.Operation);
         foreach (var name in SummaryOperations)
         {
+            if (name == "چسب")
+            {
+                yield return BuildGlueRow(operations[name]);
+                continue;
+            }
+
+            if (name == "بسته‌بندی")
+            {
+                yield return BuildRow(name, operations[name].Concat(operations["بسته‌بندی عادی"])
+                    .Concat(operations["بسته‌بندی صادراتی"]));
+                continue;
+            }
+
+            if (name == "کنترل کیفیت")
+            {
+                yield return BuildRow(name, operations[name]);
+                continue;
+            }
+
             if (name is "دیمپل" or "فاین تیون")
             {
                 yield return BuildRow(name, operations[name].Concat(operations[name + " کاسه رو"])
@@ -111,6 +133,15 @@
             if (operations.Contains(name))
                 yield return BuildRow(name + " (نوع نامشخص)", operations[name]);
         }
+    }
+
+    private static (string, int, List<string>) BuildGlueRow(IEnumerable<MonthlyUserOperationDto> operations)
+    {
+        var (title, count, codes) = BuildRow("چسب", operations);
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        // The API counts assembly IDs per performer. Collapse matching serials across performers.
+        var unique = codes.Where(code => string.IsNullOrWhiteSpace(code) || code == "—" || seen.Add(code)).ToList();
+        return (title, count - (codes.Count - unique.Count), unique);
     }
 
     private static (string, int, List<string>) BuildRow(string title, IEnumerable<MonthlyUserOperationDto> operations) =>
