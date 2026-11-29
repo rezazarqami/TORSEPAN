@@ -70,7 +70,16 @@ function create(native,model,workspace,now=()=>new Date()){
   if(q.get('section')!=='daily'&&(p.year!==today.year||p.month!==today.month)){selected=current;p=today;}
   const first=new Date(selected);first.setUTCDate(first.getUTCDate()-p.day+1);
   let days=1,last=new Date(first);while(true){last.setUTCDate(last.getUTCDate()+1);if(persian(last).month!==p.month)break;days++;}
-  const es=events(c).filter(e=>e.result===1&&!e.description?.startsWith('NOTE:'));
+  const history=events(c).filter(e=>!e.description?.startsWith('NOTE:'));
+  const es=history.filter(e=>e.result===1);
+  const returnedFineTunes=new Set(),awaitingRetune=new Set();
+  const tuneHistory=history.filter(e=>e.handpanId&&!e.description?.startsWith('LEGACY_STOCK:')&&
+   (e.action===7&&e.result===1||e.action===8&&[1,3].includes(e.result)));
+  tuneHistory.sort((a,b)=>new Date(a.eventDate)-new Date(b.eventDate)||a.id.localeCompare(b.id));
+  for(const e of tuneHistory){
+   if(e.action===8&&e.result===3)awaitingRetune.add(e.handpanId);
+   else if(awaitingRetune.delete(e.handpanId)&&e.action===7)returnedFineTunes.add(e.id);
+  }
   const imported=new Set(es.filter(e=>e.action===1&&e.handpanId&&e.description?.startsWith('LEGACY_STOCK:IMPORT:')).map(e=>e.handpanId));
   const reportable=es.filter(e=>!e.description?.startsWith('LEGACY_STOCK:'));
   const opTitle=(action,kind=0)=>({2:'دیمپل',3:'شیپ',4:'پخت',5:'چسب',6:'تیون',7:'فاین تیون',8:'کنترل کیفیت',9:kind===2?'بسته‌بندی صادراتی':'بسته‌بندی عادی',13:'دیزاین'})[action]||'';
@@ -81,8 +90,9 @@ function create(native,model,workspace,now=()=>new Date()){
     const bowl=c.b.find(b=>b.id===e.bowlId);
     const splitBySide=[2,3,6].includes(e.action)||includeCodes&&e.action===4;
     const side=splitBySide?bowl?.type:null,kind=e.action===9?(e.bowlId?2:1):0;
-    const key=e.userId+':'+e.action+':'+side+':'+kind;
-    if(!out.has(key))out.set(key,{userName:user(c,e.userId),operation:opTitle(e.action,kind)+(side===1?' کاسه رو':side===2?' کاسه زیر':''),count:0,codes:[],displayOrder:c.w.users?.find(u=>u.id===e.userId)?.displayOrder||0,seen:new Set()});
+    const returned=includeCodes&&returnedFineTunes.has(e.id);
+    const key=e.userId+':'+e.action+':'+side+':'+kind+':'+returned;
+    if(!out.has(key))out.set(key,{userName:user(c,e.userId),operation:returned?'تیون برگشتی':opTitle(e.action,kind)+(side===1?' کاسه رو':side===2?' کاسه زیر':''),count:0,codes:[],displayOrder:c.w.users?.find(u=>u.id===e.userId)?.displayOrder||0,seen:new Set()});
     const row=out.get(key);if(e.action===5){if(!e.handpanId||!e.description?.startsWith('Glued with bowl')||row.seen.has(e.handpanId))continue;row.seen.add(e.handpanId);}row.count++;
     if(includeCodes){
      const instrument=e.handpanId&&(

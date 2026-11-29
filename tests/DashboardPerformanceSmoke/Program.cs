@@ -54,6 +54,10 @@ Event(bowls[300],instruments[50],ProductionAction.Tune,now,LegacyStockRecord.Pre
 Event(null,instruments[50],ProductionAction.FineTune,now,LegacyStockRecord.Prefix+"historical fine tune",user:6);
 Event(null,instruments[50],ProductionAction.Packaging,now,"Later packaging recorded for opening stock",user:6);
 Event(null,instruments[51],ProductionAction.FineTune,now,"Current fine tune",user:7);
+Event(null,instruments[52],ProductionAction.QualityCheck,month.AddHours(-1),"QC denied",EventResult.Rejected,user:0);
+Event(null,instruments[52],ProductionAction.FineTune,now.AddMinutes(-2),"First repair",user:7);
+Event(null,instruments[52],ProductionAction.QualityCheck,now.AddMinutes(-1),"QC denied again",EventResult.Rejected,user:0);
+Event(null,instruments[52],ProductionAction.FineTune,now,"Second repair",user:7);
 Event(bowls[0],null,ProductionAction.Furnace,now,"Baked top",user:1);
 Event(bowls[1],null,ProductionAction.Furnace,now,"Baked bottom",user:2);
 
@@ -71,7 +75,6 @@ var warehouseCodes=full.Queues.Single(x=>x.Stage=="ورودی انبار این 
 Check(warehouseCodes.Count==20&&!warehouseCodes.Contains(instruments[50].SerialNumber),"monthly warehouse entries exclude previously imported stock");
 foreach(var operations in new[]{full.DailyUserOperations,full.MonthlyUserOperations})
 {
- Check(operations.Where(x=>x.Operation=="فاین تیون").Sum(x=>x.Count)==1,"only the current fine tune contributes to performance");
  Check(operations.Where(x=>x.Operation=="تیون کاسه رو").Sum(x=>x.Count)==60,"opening-stock tuning history does not contribute to performance");
 }
 Check(full.DailyUserOperations.Where(x=>x.Operation=="چسب").Sum(x=>x.Count)==1,"paired glue events count one instrument");
@@ -79,6 +82,13 @@ Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه رو").Co
 Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه زیر").Codes.SequenceEqual(new[]{bowls[1].ProductionCode}),"daily bake shows bottom bowl codes");
 Check(full.MonthlyUserOperations.Where(x=>x.Operation=="پخت").Sum(x=>x.Count)==2,"monthly bake grouping stays combined");
 Check(full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").Codes.SequenceEqual(new[]{instruments[51].SerialNumber}),"daily fine tune shows the instrument serial");
+var returned=full.DailyUserOperations.Single(x=>x.Operation=="تیون برگشتی");
+Check(returned.Count==2&&returned.Codes.SequenceEqual(Enumerable.Repeat(instruments[52].SerialNumber,2)),
+    "QC returns across months and repeated returns retain the actual fine tuner and codes");
+Check(returned.UserName==full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").UserName,
+    "repair is assigned to the fine-tune performer");
+Check(full.MonthlyUserOperations.Where(x=>x.Operation=="فاین تیون").Sum(x=>x.Count)==3,
+    "daily classification leaves the monthly total unchanged");
 var json=JsonSerializer.Serialize(full);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_BASELINE") is {} baseline)await File.WriteAllTextAsync(baseline,json);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_COMPARE") is {} compare)Check(json==await File.ReadAllTextAsync(compare),"optimized full response exactly matches the original handler on the same fixture");
@@ -90,7 +100,7 @@ Check(queues.DailyUserOperations.Count==0&&queues.MonthlyUserOperations.Count==0
 Check(meter.Commands==5&&meter.Entities<5000,"entry adds one bounded provenance read without materializing historical event graphs");
 meter.Reset();var daily=await handler.Handle(new(null,DashboardSection.Daily),default);
 Check(JsonSerializer.Serialize(daily.DailyUserOperations)==JsonSerializer.Serialize(full.DailyUserOperations),"lazy daily tab exactly matches full report including glue, codes and Tehran boundary");
-Check(daily.Queues.Count==0&&daily.MonthlyUserOperations.Count==0&&meter.Commands==3,"changing the calendar day does not reload queues or monthly summary");
+Check(daily.Queues.Count==0&&daily.MonthlyUserOperations.Count==0&&meter.Commands==4,"changing the calendar day adds one bounded QC history read without reloading queues or monthly summary");
 meter.Reset();var monthly=await handler.Handle(new(null,DashboardSection.Monthly),default);
 Check(JsonSerializer.Serialize(monthly.MonthlyUserOperations)==JsonSerializer.Serialize(full.MonthlyUserOperations),"lazy monthly tab exactly matches full report");
 Check(monthly.Queues.Count==0&&monthly.DailyUserOperations.Count==0&&meter.Commands==1,"monthly tab issues only its period query");

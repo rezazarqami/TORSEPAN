@@ -73,12 +73,40 @@ public sealed class GetProductionDashboardQueryHandler
         var tracked = new[] { ProductionAction.Dimple, ProductionAction.Shape, ProductionAction.Design, ProductionAction.Furnace, ProductionAction.Glue, ProductionAction.Tune, ProductionAction.FineTune, ProductionAction.QualityCheck, ProductionAction.Packaging };
         var bowlCodes = includeDaily ? bowls.ToDictionary(x => x.Id, x => x.ProductionCode) : [];
         var handpanCodes = includeDaily ? allHandpans.ToDictionary(x => x.Id, x => x.SerialNumber) : [];
+        var selectedEndUtc = selectedStartUtc.AddDays(1);
+        var dailyEvents = includeDaily
+            ? events.Where(x => x.EventDate >= selectedStartUtc && x.EventDate < selectedEndUtc).ToList()
+            : [];
+        var fineTunedInstruments = dailyEvents
+            .Where(x => x.Action == ProductionAction.FineTune && x.HandpanId.HasValue)
+            .Select(x => x.HandpanId!.Value).Distinct().ToArray();
+        var returnedFineTuneIds = new HashSet<Guid>();
+        if (fineTunedInstruments.Length > 0)
+        {
+            var history = await _unitOfWork.ProductionEvents.GetFineTuneHistoryAsync(
+                fineTunedInstruments, selectedEndUtc, cancellationToken);
+            var awaitingRetune = new HashSet<Guid>();
+            foreach (var entry in history.OrderBy(x => x.EventDate).ThenBy(x => x.Id))
+            {
+                if (LegacyStockRecord.IsHistorical(entry.Description) || entry.Description.StartsWith("NOTE:") ||
+                    entry.HandpanId is not Guid instrument)
+                    continue;
+
+                if (entry.Action == ProductionAction.QualityCheck && entry.Result == EventResult.Rejected)
+                    awaitingRetune.Add(instrument);
+                else if (entry.Result == EventResult.Completed && awaitingRetune.Remove(instrument) &&
+                         entry.Action == ProductionAction.FineTune && entry.EventDate >= selectedStartUtc)
+                    returnedFineTuneIds.Add(entry.Id);
+            }
+        }
+
         List<MonthlyUserOperationResponse> Summarize(IEnumerable<TORSEPAN.Domain.Entities.ProductionEvent> source, bool includeCodes = false) => source.Where(x => tracked.Contains(x.Action) &&
                                         !x.Description.StartsWith("NOTE:") &&
                                         x.Description != "Released from glue room")
             .GroupBy(x => new
             {
                 x.UserId, x.User.UserName, x.User.FullName, x.User.DisplayOrder, x.Action,
+                ReturnedFineTune = includeCodes && returnedFineTuneIds.Contains(x.Id),
                 PackagingKind = x.Action == ProductionAction.Packaging
                     ? x.BowlId.HasValue ? 2 : 1
                     : 0,
@@ -90,7 +118,8 @@ public sealed class GetProductionDashboardQueryHandler
             .Select(x => new MonthlyUserOperationResponse
             {
                 UserName = string.IsNullOrWhiteSpace(x.Key.FullName) ? x.Key.UserName : x.Key.FullName,
-                Operation = OperationTitle(x.Key.Action, x.Key.PackagingKind) + BowlTypeSuffix(x.Key.BowlType),
+                Operation = x.Key.ReturnedFineTune ? "تیون برگشتی" :
+                    OperationTitle(x.Key.Action, x.Key.PackagingKind) + BowlTypeSuffix(x.Key.BowlType),
                 Count = x.Key.Action == ProductionAction.Glue
                     ? x.Where(e => e.HandpanId.HasValue &&
                                    e.Description.StartsWith("Glued with bowl"))
@@ -104,7 +133,7 @@ public sealed class GetProductionDashboardQueryHandler
             .Where(x => x.Count > 0)
             .OrderBy(x => x.DisplayOrder).ThenBy(x => x.UserName).ThenBy(x => x.Operation).ToList();
         var monthly = includeMonthly ? Summarize(events) : [];
-        var daily = includeDaily ? Summarize(events.Where(x => x.EventDate >= selectedStartUtc && x.EventDate < selectedStartUtc.AddDays(1)), includeCodes: true) : [];
+        var daily = includeDaily ? Summarize(dailyEvents, includeCodes: true) : [];
         var firstDay = calendar.ToDateTime(year, month, 1, 0, 0, 0, 0);
 
         return new GetProductionDashboardResponse

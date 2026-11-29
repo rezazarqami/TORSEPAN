@@ -42,33 +42,54 @@
     <div class="day-table-panel">
         <h6 id="daily-operation-table-title"><span aria-hidden="true"><ThemeIcon Name="layers" /></span> خلاصه عملیات روز</h6>
         <table class="day-table" aria-labelledby="daily-operation-table-title">
-        <thead>
-            <tr><th scope="col">عملیات</th><th scope="col">تعداد</th><th scope="col">کدها</th></tr>
-        </thead>
-        <tbody>
-            @foreach (var (title, count, codes) in SummaryRows())
+            <colgroup>
+                <col class="operation-column" />
+                <col class="side-column" />
+                <col class="count-column" />
+                <col />
+            </colgroup>
+            <thead>
+                <tr><th scope="col">عملیات</th><th scope="col">کاسه</th><th scope="col">تعداد</th><th scope="col">کدها</th></tr>
+            </thead>
+            @foreach (var (operation, rows) in SummaryGroups())
             {
-                <tr>
-                    <th scope="row"><span class="operation-label">
-                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@OperationIcon(title)" /></svg>
-                        <span>@title</span>
-                    </span></th>
-                    <td>@ProductionCalendar.PersianDigits(count)</td>
-                    <td>
-                        <div class="codes">
-                            @foreach (var code in codes)
+                var split = rows.Count > 1;
+                <tbody>
+                    @for (var index = 0; index < rows.Count; index++)
+                    {
+                        var (side, count, codes) = rows[index];
+                        <tr>
+                            @if (index == 0)
                             {
-                                <bdi dir="ltr">@(code)</bdi>
+                                <th class="operation-cell" scope="@(split ? "rowgroup" : "row")"
+                                    rowspan="@rows.Count" colspan="@(split ? 1 : 2)">
+                                    <span class="operation-label">
+                                        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@OperationIcon(operation)" /></svg>
+                                        <span>@operation</span>
+                                    </span>
+                                </th>
                             }
-                            @if (codes.Count == 0)
+                            @if (split)
                             {
-                                <span>—</span>
+                                <th class="bowl-side" scope="row">@side</th>
                             }
-                        </div>
-                    </td>
-                </tr>
+                            <td class="operation-count">@ProductionCalendar.PersianDigits(count)</td>
+                            <td>
+                                <div class="codes">
+                                    @foreach (var code in codes)
+                                    {
+                                        <bdi dir="ltr">@(code)</bdi>
+                                    }
+                                    @if (codes.Count == 0)
+                                    {
+                                        <span>—</span>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                </tbody>
             }
-        </tbody>
         </table>
     </div>
 </div>
@@ -91,47 +112,39 @@
         _ => "M5 3v5m0 4v9m7-18v10m0 4v4m7-18v2m0 4v12M2 8h6v4H2zm7 5h6v4H9zm7-8h6v4h-6z"
     };
 
-    private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "چسب", "فاین تیون", "کنترل کیفیت", "بسته‌بندی"];
+    private static readonly string[] SummaryOperations = ["دیمپل", "شیپ", "تیون", "پخت", "چسب", "فاین تیون", "تیون برگشتی", "کنترل کیفیت", "بسته‌بندی"];
 
-    private IEnumerable<(string Title, int Count, List<string> Codes)> SummaryRows()
+    private IEnumerable<(string Operation, List<(string Side, int Count, List<string> Codes)> Rows)> SummaryGroups()
     {
         var operations = Operations.ToLookup(op => op.Operation);
         foreach (var name in SummaryOperations)
         {
-            if (name == "چسب")
+            if (name is "دیمپل" or "شیپ" or "تیون" or "پخت")
             {
-                yield return BuildGlueRow(operations[name]);
+                List<(string, int, List<string>)> rows =
+                [
+                    BuildRow("کاسه رو", operations[name + " کاسه رو"]),
+                    BuildRow("کاسه زیر", operations[name + " کاسه زیر"])
+                ];
+
+                if (operations.Contains(name))
+                    rows.Add(BuildRow("نوع نامشخص", operations[name]));
+
+                yield return (name, rows);
                 continue;
             }
 
-            if (name == "بسته‌بندی")
+            var row = name switch
             {
-                yield return BuildRow(name, operations[name].Concat(operations["بسته‌بندی عادی"])
-                    .Concat(operations["بسته‌بندی صادراتی"]));
-                continue;
-            }
+                "چسب" => BuildGlueRow(operations[name]),
+                "بسته‌بندی" => BuildRow(name, operations[name].Concat(operations["بسته‌بندی عادی"])
+                    .Concat(operations["بسته‌بندی صادراتی"])),
+                "فاین تیون" => BuildRow(name, operations[name].Concat(operations[name + " کاسه رو"])
+                    .Concat(operations[name + " کاسه زیر"])),
+                _ => BuildRow(name, operations[name])
+            };
 
-            if (name == "کنترل کیفیت")
-            {
-                yield return BuildRow(name, operations[name]);
-                continue;
-            }
-
-            if (name is "دیمپل" or "فاین تیون")
-            {
-                yield return BuildRow(name, operations[name].Concat(operations[name + " کاسه رو"])
-                    .Concat(operations[name + " کاسه زیر"]));
-                continue;
-            }
-
-            foreach (var side in new[] { " کاسه رو", " کاسه زیر" })
-            {
-                var title = name + side;
-                yield return BuildRow(title, operations[title]);
-            }
-
-            if (operations.Contains(name))
-                yield return BuildRow(name + " (نوع نامشخص)", operations[name]);
+            yield return (name, [row]);
         }
     }
 

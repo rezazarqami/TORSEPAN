@@ -31,6 +31,17 @@ public interface IProductionEventRepository
                 (!warehouseOnly || x.Action == ProductionAction.Packaging && !x.BowlId.HasValue)) ||
              x.BowlId.HasValue && stageBowlIds.Contains(x.BowlId.Value))).ToList();
     }
+    async Task<List<ProductionEvent>> GetFineTuneHistoryAsync(IReadOnlyCollection<Guid> handpanIds,
+        DateTime before, CancellationToken cancellationToken = default)
+    {
+        if (handpanIds.Count == 0) return [];
+        var fineTune = await GetReportAsync(null, before, null, ProductionAction.FineTune, EventResult.Completed);
+        var quality = await GetReportAsync(null, before, null, ProductionAction.QualityCheck, null);
+        return fineTune.Concat(quality)
+            .Where(x => x.EventDate < before && x.HandpanId is Guid id && handpanIds.Contains(id))
+            .ToList();
+    }
+
     async Task<HashSet<Guid>> GetLegacyStockHandpanIdsAsync(IReadOnlyCollection<Guid> handpanIds,
         CancellationToken cancellationToken = default)
     {

@@ -219,3 +219,23 @@ test('offline daily dashboard opens a historical Persian month and uses its actu
  assert.deepEqual(daily.dailyUserOperations[0].codes,[bowl.code]);
  assert.equal(h.request('GET','production/dashboard?date=2026-09-01').value.persianMonth,7);
 });
+
+
+test('daily calendar separates completed fine tune after a rejected QC across days',()=>{
+ const s=fixture(),w=s.snapshot.workspace.sections,handpanId=id(50),normal=id(51);
+ w.handpans=[{id:handpanId,serialNumber:'HP-50'},{id:normal,serialNumber:'HP-51'}];
+ const e=(n,h,action,result,eventDate)=>({id:id(n),handpanId:h,userId:id(1),action,result,eventDate,description:'Recorded'});
+ w.events=[
+  e(80,handpanId,8,3,'2026-10-17T10:00:00Z'),
+  e(81,handpanId,7,1,'2026-10-18T09:00:00Z'),
+  e(82,handpanId,7,1,'2026-10-18T10:00:00Z'),
+  e(83,normal,8,1,'2026-10-18T08:00:00Z'),
+  e(84,normal,7,1,'2026-10-18T11:00:00Z')
+ ];
+ const {dailyUserOperations,monthlyUserOperations}=harness(s).request('GET','production/dashboard?section=daily').value;
+ const returned=dailyUserOperations.find(row=>row.operation==='تیون برگشتی');
+ assert.equal(returned.count,1);
+ assert.deepEqual(returned.codes,['HP-50']);
+ assert.equal(dailyUserOperations.find(row=>row.operation==='فاین تیون').count,2);
+ assert.equal(monthlyUserOperations.find(row=>row.operation==='فاین تیون').count,3);
+});

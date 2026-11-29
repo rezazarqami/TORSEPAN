@@ -78,7 +78,7 @@
     border-inline-start: 1px solid #33546c;
     border-radius: 4px;
 }
-.user-operation b, .day-table td:nth-child(2) {
+.user-operation b, .day-table .operation-count {
     color: #ffca55;
     font-family: "Vazirmatn", Tahoma, sans-serif;
     font-variant-numeric: tabular-nums;
@@ -121,14 +121,24 @@
 .day-table thead { background: #183a51; }
 .day-table thead th { text-align: center; }
 .day-table tbody th, .day-table tbody td { border-top: 1px solid #26455e; }
-.day-table thead th:first-child { width: 36%; }
-.day-table :is(th, td):nth-child(2) {
-    width: 3.35em;
+.day-table .operation-column { width: 22%; }
+.day-table .side-column { width: 20%; }
+.day-table .count-column { width: 3.35em; }
+.day-table .operation-cell {
+    vertical-align: middle;
+    background: #15344b88;
+    border-inline-end: 1px solid #26455e;
+}
+.day-table .bowl-side {
+    color: #d6e7f5;
+    font-weight: 500;
+}
+.day-table :is(th:nth-child(3), .operation-count) {
     text-align: center;
     background: #e4b64e1d;
     border-inline: 1px solid #e4b64e29;
 }
-.day-table td:nth-child(2) { font-size: .83rem; font-weight: 800; }
+.day-table .operation-count { font-size: .83rem; font-weight: 800; }
 .operation-label {
     display: flex;
     align-items: center;

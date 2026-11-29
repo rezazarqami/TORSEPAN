@@ -91,6 +91,18 @@ public sealed class ProductionEventRepository
             .OrderByDescending(x => x.EventDate).ToListAsync(cancellationToken);
     }
 
+    public async Task<List<ProductionEvent>> GetFineTuneHistoryAsync(IReadOnlyCollection<Guid> handpanIds,
+        DateTime before, CancellationToken cancellationToken = default)
+    {
+        if (handpanIds.Count == 0) return [];
+        var ids = handpanIds.ToArray();
+        return await _context.ProductionEvents.AsNoTracking()
+            .Where(x => x.HandpanId.HasValue && ids.Contains(x.HandpanId.Value) && x.EventDate < before &&
+                (x.Action == ProductionAction.FineTune && x.Result == EventResult.Completed ||
+                 x.Action == ProductionAction.QualityCheck && (x.Result == EventResult.Completed || x.Result == EventResult.Rejected)))
+            .ToListAsync(cancellationToken);
+    }
+
     public async Task<HashSet<Guid>> GetLegacyStockHandpanIdsAsync(IReadOnlyCollection<Guid> handpanIds,
         CancellationToken cancellationToken = default)
     {
