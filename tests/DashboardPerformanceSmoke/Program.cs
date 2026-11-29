@@ -82,7 +82,7 @@ Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه رو").Co
 Check(full.DailyUserOperations.Single(x=>x.Operation=="پخت کاسه زیر").Codes.SequenceEqual(new[]{bowls[1].ProductionCode}),"daily bake shows bottom bowl codes");
 Check(full.MonthlyUserOperations.Where(x=>x.Operation=="پخت").Sum(x=>x.Count)==2,"monthly bake grouping stays combined");
 Check(full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").Codes.SequenceEqual(new[]{instruments[51].SerialNumber}),"daily fine tune shows the instrument serial");
-var returned=full.DailyUserOperations.Single(x=>x.Operation=="تیون برگشتی");
+var returned=full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون مجدد");
 Check(returned.Count==2&&returned.Codes.SequenceEqual(Enumerable.Repeat(instruments[52].SerialNumber,2)),
     "QC returns across months and repeated returns retain the actual fine tuner and codes");
 Check(returned.UserName==full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").UserName,

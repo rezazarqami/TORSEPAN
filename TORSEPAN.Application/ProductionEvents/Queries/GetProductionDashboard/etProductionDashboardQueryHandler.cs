@@ -118,7 +118,7 @@ public sealed class GetProductionDashboardQueryHandler
             .Select(x => new MonthlyUserOperationResponse
             {
                 UserName = string.IsNullOrWhiteSpace(x.Key.FullName) ? x.Key.UserName : x.Key.FullName,
-                Operation = x.Key.ReturnedFineTune ? "تیون برگشتی" :
+                Operation = x.Key.ReturnedFineTune ? "فاین تیون مجدد" :
                     OperationTitle(x.Key.Action, x.Key.PackagingKind) + BowlTypeSuffix(x.Key.BowlType),
                 Count = x.Key.Action == ProductionAction.Glue
                     ? x.Where(e => e.HandpanId.HasValue &&

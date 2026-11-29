@@ -92,7 +92,7 @@ function create(native,model,workspace,now=()=>new Date()){
     const side=splitBySide?bowl?.type:null,kind=e.action===9?(e.bowlId?2:1):0;
     const returned=includeCodes&&returnedFineTunes.has(e.id);
     const key=e.userId+':'+e.action+':'+side+':'+kind+':'+returned;
-    if(!out.has(key))out.set(key,{userName:user(c,e.userId),operation:returned?'تیون برگشتی':opTitle(e.action,kind)+(side===1?' کاسه رو':side===2?' کاسه زیر':''),count:0,codes:[],displayOrder:c.w.users?.find(u=>u.id===e.userId)?.displayOrder||0,seen:new Set()});
+    if(!out.has(key))out.set(key,{userName:user(c,e.userId),operation:returned?'فاین تیون مجدد':opTitle(e.action,kind)+(side===1?' کاسه رو':side===2?' کاسه زیر':''),count:0,codes:[],displayOrder:c.w.users?.find(u=>u.id===e.userId)?.displayOrder||0,seen:new Set()});
     const row=out.get(key);if(e.action===5){if(!e.handpanId||!e.description?.startsWith('Glued with bowl')||row.seen.has(e.handpanId))continue;row.seen.add(e.handpanId);}row.count++;
     if(includeCodes){
      const instrument=e.handpanId&&(

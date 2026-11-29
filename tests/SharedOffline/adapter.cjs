@@ -233,7 +233,7 @@ test('daily calendar separates completed fine tune after a rejected QC across da
   e(84,normal,7,1,'2026-10-18T11:00:00Z')
  ];
  const {dailyUserOperations,monthlyUserOperations}=harness(s).request('GET','production/dashboard?section=daily').value;
- const returned=dailyUserOperations.find(row=>row.operation==='تیون برگشتی');
+ const returned=dailyUserOperations.find(row=>row.operation==='فاین تیون مجدد');
  assert.equal(returned.count,1);
  assert.deepEqual(returned.codes,['HP-50']);
  assert.equal(dailyUserOperations.find(row=>row.operation==='فاین تیون').count,2);
