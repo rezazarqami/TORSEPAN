@@ -52,7 +52,7 @@
     public static string SelectedDayLabel(ProductionDashboardDto data) =>
         PersianDigits($"{data.SelectedPersianDay} {data.CurrentPersianMonthTitle}");
 
-    private static string PersianDigits(int value) => PersianDigits(value.ToString(CultureInfo.InvariantCulture));
+    internal static string PersianDigits(int value) => PersianDigits(value.ToString(CultureInfo.InvariantCulture));
 
     private static string PersianDigits(string value) =>
         string.Concat(value.Select(c => c is >= '0' and <= '9' ? (char)('۰' + c - '0') : c));

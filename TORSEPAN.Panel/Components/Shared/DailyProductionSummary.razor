@@ -12,10 +12,10 @@
             {
                 <details class="user-card">
                     <summary>
-                        <strong class="user-name"><span aria-hidden="true"><ThemeIcon Name="users" /></span>@user.Key.UserName</strong>
+                        <strong class="daily-user-name"><span aria-hidden="true"><ThemeIcon Name="users" /></span>@user.Key.UserName</strong>
                         @foreach (var operation in user)
                         {
-                            <span class="user-operation"><span>@operation.Operation</span><b>@operation.Count</b></span>
+                            <span class="user-operation"><span>@operation.Operation</span><b>@ProductionCalendar.PersianDigits(operation.Count)</b></span>
                         }
                     </summary>
                     <div class="user-codes">
@@ -53,7 +53,7 @@
                         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="@OperationIcon(title)" /></svg>
                         <span>@title</span>
                     </span></th>
-                    <td>@count</td>
+                    <td>@ProductionCalendar.PersianDigits(count)</td>
                     <td>
                         <div class="codes">
                             @foreach (var code in codes)

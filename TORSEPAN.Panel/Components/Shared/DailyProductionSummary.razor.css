@@ -21,7 +21,7 @@
     background: linear-gradient(90deg, transparent, #e2aa39, transparent);
     box-shadow: 0 0 4px #e2aa3960;
 }
-.day-heading > span, .user-name > span, .day-table-panel h6 > span {
+.day-heading > span, .daily-user-name > span, .day-table-panel h6 > span {
     display: inline-flex;
     width: 1.05em;
     height: 1.05em;
@@ -54,7 +54,8 @@
     outline-offset: -2px;
     border-radius: inherit;
 }
-.user-name {
+.daily-user-name {
+    color: #edf5ff;
     display: flex;
     align-items: baseline;
     gap: 5px;
@@ -79,6 +80,7 @@
 }
 .user-operation b, .day-table td:nth-child(2) {
     color: #ffca55;
+    font-family: "Vazirmatn", Tahoma, sans-serif;
     font-variant-numeric: tabular-nums;
 }
 .user-codes {
