@@ -169,23 +169,39 @@
                 {
                     <article class="passport-timeline-row">
                         <div class="history-operation"><span class="history-operation-icon" data-action="@item.Action" aria-hidden="true"><PassportIcon Kind="@HistoryIcon(item.Action)" /></span><strong>@item.ActionTitle</strong></div>
-                        <div class="history-people"><span class="history-person-icon"><PassportIcon Kind="user" /></span><div>
-                            @if (item.BowlPerformers.Count > 0)
-                            {
+                        @if (item.BowlPerformers.Count > 0)
+                        {
+                            <div class="history-bowl-lines">
                                 @foreach (var part in item.BowlPerformers)
                                 {
-                                    <div class="passport-performers passport-bowl-person">@foreach (var performer in PerformerNames(part.PerformedBy)) { <span>@part.Label: @performer</span> }</div>
-                                    @if (!string.IsNullOrWhiteSpace(part.Details)) { <small>@part.Details</small> }
+                                    <div class="history-bowl-line">
+                                        <div class="history-people">
+                                            <span class="history-person-icon"><PassportIcon Kind="user" /></span>
+                                            <div>
+                                                <div class="passport-performers passport-bowl-person"><span>@part.Label: @part.PerformedBy</span></div>
+                                                @if (!string.IsNullOrWhiteSpace(part.Details)) { <small>@part.Details</small> }
+                                            </div>
+                                        </div>
+                                        @if (part.PerformedAt is DateTime performedAt)
+                                        {
+                                            <time class="passport-event-date" datetime="@performedAt.ToString("O")"><span>@PersianDateTime.FormatDate(performedAt)</span><small>@PersianDateTime.FormatTime(performedAt)</small></time>
+                                        }
+                                        else
+                                        {
+                                            <span class="history-date-missing">ثبت نشده</span>
+                                        }
+                                    </div>
                                 }
-                            }
-                            else
-                            {
+                            </div>
+                        }
+                        else
+                        {
+                            <div class="history-people"><span class="history-person-icon"><PassportIcon Kind="user" /></span><div>
                                 <div class="passport-performers">@foreach (var performer in PerformerNames(item.PerformedBy)) { <span>@performer</span> }</div>
                                 @if (!string.IsNullOrWhiteSpace(item.Details)) { <small>@item.Details</small> }
-                            }
-                        </div>
-                        </div>
-                        <time class="passport-event-date" datetime="@item.PerformedAt.ToString("O")"><span>@PersianDateTime.FormatDate(item.PerformedAt)</span><small>@PersianDateTime.FormatTime(item.PerformedAt)</small></time>
+                            </div></div>
+                            <time class="passport-event-date" datetime="@item.PerformedAt.ToString("O")"><span>@PersianDateTime.FormatDate(item.PerformedAt)</span><small>@PersianDateTime.FormatTime(item.PerformedAt)</small></time>
+                        }
                     </article>
                 }
             </section>

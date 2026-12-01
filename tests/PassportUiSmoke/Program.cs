@@ -31,8 +31,10 @@ await renderer.Dispatcher.InvokeAsync(async () =>
     Check(!System.Text.RegularExpressions.Regex.IsMatch(html, "<h3[^>]*>شناسنامه ساز</h3>") && !html.Contains("برگرفته از") && !html.Contains("دیمپل ←"), "redundant headings and stage strip removed");
     Check(!html.Contains("passport-order"), "unlinked instrument has no order row");
     Check(html.Contains("passport-codes") && html.Contains("196") && html.Contains("(اسیدی)") && html.Contains("D Kurd 14") && html.Contains("Design") && html.Contains("passport-status"), "passport has both codes, bottom design, scale, design and status");
-    Check(html.Contains("شیپ کاسه رو: شایان نجفی") && html.Contains("شیپ کاسه زیر: محمدرضا رنجبر"), "separate bowl attribution is preserved");
-    Check(html.Contains("passport-event-date") && html.Contains("1405/"), "history retains dates and times in its dedicated column");
+    Check(html.Contains("کاسه رو: شایان نجفی") && html.Contains("کاسه زیر: محمدرضا رنجبر"), "separate bowl attribution is preserved");
+    Check(System.Text.RegularExpressions.Regex.IsMatch(html,
+        @"کاسه رو: شایان نجفی.*?2026-10-04T09:30:00.*?کاسه زیر: محمدرضا رنجبر.*?2026-10-06T11:45:00",
+        System.Text.RegularExpressions.RegexOptions.Singleline), "history renders each timestamp alongside its own bowl");
     Check(html.Contains("عکس‌های ساز") && html.Contains("handpan-no-photo.png") && html.Contains("بدون عکس"), "photo panel has one heading and still renders camera and gallery");
     Check(html.Contains("دوربین") && html.Contains("گالری"), "optional photo upload remains available");
     Check(!html.Contains("<small>تعداد نت</small>") && html.Contains("(9+5)"), "note count is under scale rather than a separate row");
@@ -112,8 +114,8 @@ public sealed class PassportPreview : Dimpling
             record.HandpanId = null; record.HandpanCode = ""; record.ProductionCode = "SS-00090";
             record.BowlType = BowlType; record.Stage = 8; record.ScaleName = "D Kurd 9";
         }
-        record.History.Add(new() { ActionTitle = "شیپ", PerformedAt = new DateTime(2026,10,4,9,30,0,DateTimeKind.Utc), BowlPerformers = [new() { Label = "شیپ کاسه رو", PerformedBy = "شایان نجفی" }, new() { Label = "شیپ کاسه زیر", PerformedBy = "محمدرضا رنجبر", Details = "کشش توسط شاهین" }] });
-        record.History.Add(new() { ActionTitle = "فاین تیون", PerformedBy = "رضا ضرغامی", PerformedAt = DateTime.UtcNow });
+        record.History.Add(new() { Action = 3, ActionTitle = "شیپ", PerformedAt = new DateTime(2026,10,4,9,30,0,DateTimeKind.Utc), BowlPerformers = [new() { Label = "شیپ کاسه رو", PerformedBy = "شایان نجفی", PerformedAt = new DateTime(2026, 10, 4, 9, 30, 0, DateTimeKind.Utc) }, new() { Label = "شیپ کاسه زیر", PerformedBy = "محمدرضا رنجبر", PerformedAt = new DateTime(2026, 10, 6, 11, 45, 0, DateTimeKind.Utc), Details = "کشش توسط شاهین" }] });
+        record.History.Add(new() { Action = 7, ActionTitle = "فاین تیون", PerformedBy = "رضا ضرغامی", PerformedAt = DateTime.UtcNow });
         typeof(Dimpling).GetField("_bowl",BindingFlags.Instance|BindingFlags.NonPublic)!.SetValue(this, record);
         return Task.CompletedTask;
     }

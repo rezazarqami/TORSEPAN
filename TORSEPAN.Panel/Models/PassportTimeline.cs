@@ -2,23 +2,82 @@ namespace TORSEPAN.Panel.Models;
 
 public static class PassportTimeline
 {
+    // The production process reads from the bottom of the timeline upward.
+    private static readonly (int Action, string Title, bool SplitByBowl)[] Stages =
+    [
+        (12, "ثبت فروش", false),
+        (13, "دیزاین", true),
+        (9, "بسته‌بندی", false),
+        (8, "QC", false),
+        (7, "فاین تیون", false),
+        (5, "چسب", false),
+        (6, "تیون", true),
+        (4, "پخت", true),
+        (3, "شیپ", true),
+        (2, "دیمپل", true),
+        (1, "ثبت کاسه", true)
+    ];
+
     public static List<BowlStageHistoryDto> Build(DimpleBowlDto bowl)
     {
-        var titles = new Dictionary<int,string> { [1]="ثبت کاسه",[2]="دیمپل",[3]="شیپ",[4]="پخت",[5]="چسب",[6]="تیون",[7]="فاین تیون",[8]="QC",[9]="بسته‌بندی",[12]="ثبت فروش",[13]="دیزاین" };
+        var history = bowl.History.Where(item => item.ActionTitle != "خروج از اتاق چسب")
+            .ToLookup(item => item.Action);
         var paired = !string.IsNullOrWhiteSpace(bowl.HandpanCode);
-        return bowl.History.Where(x=>titles.ContainsKey(x.Action) && x.ActionTitle!="خروج از اتاق چسب")
-            .GroupBy(x=>x.Action).Select(group=> {
-                var parts = group.SelectMany(x=>x.BowlPerformers.Count>0 ? x.BowlPerformers :
-                    new List<BowlStagePerformerDto>{new(){Label=x.ActionTitle,PerformedBy=x.PerformedBy,Details=x.Details}}).ToList();
-                var split = paired && new[]{1,2,3,4,6,13}.Contains(group.Key);
-                string Side(string label)=> label.Contains("کاسه زیر")?"کاسه زیر":label.Contains("کاسه رو")?"کاسه رو":"انجام‌دهنده";
-                return new BowlStageHistoryDto {
-                    Action=group.Key, ActionTitle=titles[group.Key], PerformedAt=group.Max(x=>x.PerformedAt),
-                    PerformedBy=string.Join("، ",parts.Select(x=>x.PerformedBy).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct()),
-                    Details=string.Join("، ",parts.Select(x=>x.Details).Where(x=>!string.IsNullOrWhiteSpace(x)).Distinct()),
-                    BowlPerformers=split ? parts.GroupBy(x=>Side(x.Label)).OrderBy(x=>x.Key=="کاسه رو"?0:x.Key=="کاسه زیر"?1:2)
-                        .Select(x=>new BowlStagePerformerDto {Label=x.Key,PerformedBy=string.Join("، ",x.Select(y=>y.PerformedBy).Distinct()),Details=string.Join("، ",x.Select(y=>y.Details).Where(y=>!string.IsNullOrWhiteSpace(y)).Distinct())}).ToList() : []
-                };
-            }).OrderByDescending(x=>x.PerformedAt).ToList();
+        var timeline = new List<BowlStageHistoryDto>();
+
+        foreach (var (action, title, splitByBowl) in Stages)
+        {
+            if (!history.Contains(action)) continue;
+
+            var events = history[action];
+            var parts = events.SelectMany(Expand).ToList();
+            timeline.Add(new BowlStageHistoryDto
+            {
+                Action = action,
+                ActionTitle = title,
+                PerformedAt = events.Max(item => item.PerformedAt),
+                PerformedBy = JoinDistinct(parts.Select(part => part.PerformedBy)),
+                Details = JoinDistinct(parts.Select(part => part.Details)),
+                BowlPerformers = paired && splitByBowl
+                    ? parts.OrderBy(part => part.Label == "کاسه رو" ? 0 : part.Label == "کاسه زیر" ? 1 : 2)
+                        .ThenByDescending(part => part.PerformedAt).ToList()
+                    : []
+            });
+        }
+
+        return timeline;
     }
+
+    private static IEnumerable<BowlStagePerformerDto> Expand(BowlStageHistoryDto item)
+    {
+        if (item.BowlPerformers.Count == 0)
+        {
+            yield return new BowlStagePerformerDto
+            {
+                Label = Side(item.ActionTitle),
+                PerformedBy = item.PerformedBy,
+                Details = item.Details,
+                PerformedAt = item.PerformedAt == default ? null : item.PerformedAt
+            };
+            yield break;
+        }
+
+        foreach (var part in item.BowlPerformers)
+        {
+            yield return new BowlStagePerformerDto
+            {
+                Label = Side(part.Label),
+                PerformedBy = part.PerformedBy,
+                Details = part.Details,
+                PerformedAt = part.PerformedAt ??
+                    (item.BowlPerformers.Count == 1 && item.PerformedAt != default ? item.PerformedAt : null)
+            };
+        }
+    }
+
+    private static string Side(string label) => label.Contains("کاسه زیر") ? "کاسه زیر"
+        : label.Contains("کاسه رو") ? "کاسه رو" : "انجام‌دهنده";
+
+    private static string JoinDistinct(IEnumerable<string> values) =>
+        string.Join("، ", values.Where(value => !string.IsNullOrWhiteSpace(value)).Distinct());
 }

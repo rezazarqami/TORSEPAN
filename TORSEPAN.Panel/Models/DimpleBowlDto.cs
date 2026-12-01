@@ -41,6 +41,7 @@ public sealed class BowlStageHistoryDto
 
 public sealed class BowlStagePerformerDto
 {
+    public DateTime? PerformedAt { get; set; }
     public string Label { get; set; } = string.Empty;
     public string PerformedBy { get; set; } = string.Empty;
     public string Details { get; set; } = string.Empty;

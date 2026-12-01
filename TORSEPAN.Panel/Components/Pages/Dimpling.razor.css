@@ -643,3 +643,38 @@ body .layout.theme-shell .main .content .export-packaging-confirm:disabled{backg
     line-height:1.45;
     white-space:nowrap;
 }
+
+
+.history-bowl-lines {
+    grid-column: 2 / -1;
+    min-width: 0;
+}
+.history-bowl-line {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 90px;
+    align-items: center;
+    gap: 8px;
+}
+.history-bowl-line + .history-bowl-line {
+    border-top: 1px dashed #93aec044;
+    margin-top: 4px;
+    padding-top: 4px;
+}
+.history-date-missing {
+    color: #afc4d5;
+    font-size: .64rem;
+}
+@media (max-width: 700px) {
+    .history-bowl-line {
+        grid-template-columns: minmax(0, 1fr) 61px;
+        gap: 4px;
+    }
+}
+@supports (grid-template-columns: subgrid) {
+    .history-bowl-lines, .history-bowl-line {
+        display: grid;
+        grid-column: 2 / -1;
+        grid-template-columns: subgrid;
+    }
+    .history-bowl-line { grid-column: 1 / -1; }
+}

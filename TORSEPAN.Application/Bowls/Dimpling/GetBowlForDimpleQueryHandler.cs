@@ -135,6 +135,7 @@ public sealed class GetBowlForDimpleQueryHandler
             .OrderBy(part => part.Key.HasValue && part.Key == topBowlId ? 0 : 1)
             .Select(part => new BowlStagePerformerDto
             {
+                PerformedAt = part.Max(x => x.EventDate),
                 Label = ActionTitle(action, 0) + (part.Key.HasValue && part.Key == topBowlId
                     ? " کاسه رو"
                     : part.Key.HasValue && part.Key == bottomBowlId ? " کاسه زیر" : ""),

@@ -104,6 +104,8 @@ foreach (var code in new[] { "542", "SG-00137" })
         bakers.Any(x => x.Label == "پخت کاسه رو" && x.PerformedBy == topUser.FullName) &&
         bakers.Any(x => x.Label == "پخت کاسه زیر" && x.PerformedBy == bottomUser.FullName),
         "post-glue query preserves separate bake attribution from " + code);
+    Check(baking.All(row => row.BowlPerformers.Single().PerformedAt == row.PerformedAt),
+        "API returns the date and time for each bowl's bake from " + code);
     var registrations = history.Where(x => x.Action == (int)ProductionAction.Created).ToList();
     Check(registrations.Count == 2 && registrations.Any(x => x.ActionTitle == "ثبت کاسه رو" && x.PerformedBy == topUser.FullName && x.PerformedAt == topRegistration.EventDate) &&
         registrations.Any(x => x.ActionTitle == "ثبت کاسه زیر" && x.PerformedBy == bottomUser.FullName && x.PerformedAt == bottomRegistration.EventDate),

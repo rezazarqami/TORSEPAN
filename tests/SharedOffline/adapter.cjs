@@ -239,3 +239,23 @@ test('daily calendar separates completed fine tune after a rejected QC across da
  assert.equal(dailyUserOperations.find(row=>row.operation==='فاین تیون').count,2);
  assert.equal(monthlyUserOperations.find(row=>row.operation==='فاین تیون').count,3);
 });
+
+
+test('assembled passport exposes a separate timestamp for each bowl',()=>{
+ const s=fixture(),w=s.snapshot.workspace.sections,top=s.snapshot.bowls[0];
+ const bottom={...top,id:id(30),code:'BOTTOM',type:2,hasNotes:false,pairCode:top.code};
+ top.instrumentCode='HP-50';
+ top.pairCode=bottom.code;
+ s.snapshot.bowls.push(bottom);
+ w.assemblies=[{id:id(70),topBowlId:top.id,bottomBowlId:bottom.id}];
+ w.handpans=[{id:id(50),serialNumber:'HP-50',assemblyId:id(70)}];
+ const event=(n,bowl,eventDate)=>({id:id(n),bowlId:bowl.id,userId:id(1),action:4,result:1,eventDate,description:'Baked'});
+ w.events=[event(80,top,'2026-10-17T08:20:00Z'),event(81,bottom,'2026-10-18T10:42:00Z')];
+ const response=harness(s).request('GET','bowls/dimpling/VS-001');
+ assert.equal(response.status,200);
+ const parts=response.value.history.find(row=>row.action===4).bowlPerformers;
+ assert.deepEqual(parts.map(({label,performedAt})=>[label,performedAt]),[
+  ['پخت کاسه رو','2026-10-17T08:20:00Z'],
+  ['پخت کاسه زیر','2026-10-18T10:42:00Z']
+ ]);
+});
