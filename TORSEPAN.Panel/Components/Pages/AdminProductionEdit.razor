@@ -3,6 +3,7 @@
 @using Microsoft.AspNetCore.Authorization
 @attribute [Authorize(Roles="Administrator")]
 @using TORSEPAN.Application.Auth.Queries.GetUsers
+@using TORSEPAN.Domain.Enums
 @inject AdminProductionEditService EditService
 @inject ScaleService ScaleService
 @inject DesignService DesignService
@@ -14,26 +15,44 @@
 
 <ManagementPhotoHeader Kind="passport" Title="ویرایش" SecondLine="شناسنامه تولید" Description="ویرایش اطلاعات مربوط به شناسنامه تولید هر ساز" CssClass="edit-hero" />
 
-<section class="edit-lookup" aria-labelledby="production-search-title">
-    <header><h2 id="production-search-title">جست‌وجوی شناسنامه</h2><p>با واردکردن کد، اسکیل‌ها، تعداد نوت و سوابق تولید برای ویرایش نمایش داده می‌شوند.</p></header>
-    <EditForm Model="_search" OnValidSubmit="SearchAsync" class="edit-search">
-        <label for="production-code">کد ساز یا کاسه</label>
-        <div class="edit-search-controls"><InputText id="production-code" @bind-Value="_search.Code" autocomplete="off" placeholder="مثلاً 7113" /><button type="submit" disabled="@_loading">@if(_loading){<span class="spinner-border spinner-border-sm"></span>}else{<span>جست‌وجو</span>}</button></div>
-    </EditForm>
-</section>
-
-@if(!string.IsNullOrWhiteSpace(_message))
-{
-    <div class="edit-message @(_record is not null?"save-feedback":"") @(_messageError?"error":"success")" role="@(_messageError?"alert":"status")" aria-live="polite"><span>@_message</span><button type="button" aria-label="بستن پیام" @onclick="()=>_message=null">×</button></div>
-}
-
-@if(_record is not null)
-{
-    <section class="identity-card">
-        <div><small>شناسنامه بازیابی‌شده</small><h2>@_record.Code</h2><p>@_record.ItemType • @_record.StatusTitle</p></div>
-        <span class="stage-pill">@_record.StageTitle</span>
+<div id="production-edit-panel" class="production-edit-panel" dir="rtl">
+    <section class="production-code-search" aria-labelledby="production-search-title">
+        <EditForm Model="_search" OnValidSubmit="SearchAsync" class="edit-search">
+            <label id="production-search-title" for="production-code">جست‌وجوی شناسه تولید</label>
+            <div class="edit-search-controls">
+                <InputText id="production-code" @bind-Value="_search.Code" autocomplete="off" placeholder="کد ساز یا کاسه" disabled="@_saving" />
+                <button type="submit" disabled="@(_loading || _saving)">@(_loading ? "در حال جست‌وجو…" : "جست‌وجو")</button>
+            </div>
+        </EditForm>
     </section>
 
+    @if (_record is null && _message is not null)
+    {
+        <div class="edit-message error" role="alert">@_message</div>
+    }
+
+    @if (_record is not null)
+    {
+        <section class="identity-card" aria-label="مشخصات ساز یا کاسه">
+            <div>
+                <h2>شناسه <bdi>@_record.Code</bdi></h2>
+                <p>@_record.ItemType · @_record.StatusTitle</p>
+                <p>
+                    @if (CurrentScaleName is { } scaleName)
+                    {
+                        <span dir="ltr">Scale: @scaleName</span>
+                    }
+                    @if (_record.Bowls.FirstOrDefault()?.Material is { Length: > 0 } material)
+                    {
+                        <span>جنس: @material</span>
+                    }
+                </p>
+            </div>
+            <span class="stage-pill">@_record.StageTitle</span>
+        </section>
+
+        <details class="technical-settings">
+            <summary>اسکیل، تعداد نوت و دیزاین</summary>
     <section class="edit-section">
         <header><div><small>تنظیمات فنی</small><h3>Scale و تعداد نوت کاسه‌ها</h3></div><span>@_record.Bowls.Count کاسه مرتبط</span></header>
         <div class="scale-grid">
@@ -53,35 +72,98 @@
     <label>نوع دیزاین<CompactPicker TValue="Guid?" Title="نوع دیزاین" Options="DesignOptions" @bind-Value="design.TypeId" @bind-Value:after="()=>design.Changed=true" /></label>
     <label>انجام‌دهنده دیزاین<CompactPicker TValue="Guid?" Title="انجام‌دهنده دیزاین" Options="DesignerOptions" @bind-Value="design.UserId" @bind-Value:after="()=>design.Changed=true" /></label>
     </article>}</div></section>
-    <section class="edit-section operations-section">
-        <header><div><small>سابقه تولید</small><h3>تاریخ، ساعت و ثبت‌کننده مراحل</h3></div><span>@_record.Events.Count عملیات</span></header>
-        @if(_record.Events.Count==0)
-        {
-            <p class="empty-events">هنوز عملیاتی برای این کد ثبت نشده است.</p>
-        }
-        else
-        {
-            <div class="event-list">
-                @foreach(var item in _record.Events)
-                {
-                    <article class="event-card" @key="item.Id">
-                        <div class="event-mark">@ActionIcon(item.Action)</div>
-                        <div class="event-title"><strong>@item.ActionTitle</strong><span>@item.RelatedCode</span></div>
-                        <div class="event-meta"><span>@PersianDateTime.FormatDateTime(item.EventDate)</span><small>@item.Duration</small></div>
-                        <label><span>ثبت‌کننده</span><select @bind="item.UserId">@foreach(var user in _users){<option value="@user.Id">@UserLabel(user)</option>}</select></label>
-                        <div class="event-date-editor"><label><span>تاریخ ثبت (شمسی)</span><PersianDatePicker @bind-Value="_dates[item.Id].Date" /></label><label><span>ساعت ثبت (به وقت ایران)</span><input type="time" step="1" value="@_dates[item.Id].Time" @onchange="e=>_dates[item.Id].Time=e.Value?.ToString()??string.Empty" disabled="@_saving" /></label></div>
-                        @if(!string.IsNullOrWhiteSpace(item.Description)){<p>@item.Description</p>}
-                    </article>
-                }
-            </div>
-        }
-        <footer><button class="save-button" @onclick="RequestSave" disabled="@_saving">ذخیره همه تغییرات</button><button class="secondary-button" @onclick="Reset">جست‌وجوی کد دیگر</button></footer>
-    </section>
+        </details>
+
+        <section class="operations-section" aria-labelledby="production-steps-title">
+            <header>
+                <h3 id="production-steps-title">مراحل تولید و ویرایش</h3>
+                <span>@_record.Events.Count عملیات</span>
+            </header>
+            @if (_record.Events.Count == 0)
+            {
+                <p class="empty-events">هنوز عملیاتی برای این کد ثبت نشده است.</p>
+            }
+            else
+            {
+                <div class="event-list">
+                    @foreach (var row in DisplayEvents.Chunk(2))
+                    {
+                        @foreach (var item in row)
+                        {
+                            var draft = _dates[item.Id];
+                            var selected = _eventEditor?.Item.Id == item.Id;
+                            <button type="button" class="event-card" @key="item.Id" aria-expanded="@(selected ? "true" : "false")"
+                                    aria-controls="@(selected ? "production-event-editor" : null)" @onclick="() => OpenEvent(item)">
+                                <span class="event-mark" aria-hidden="true"><PassportIcon Kind="@ActionIcon(item.Action)" /></span>
+                                <span class="event-title">
+                                    <strong>@ActionTitle(item)</strong>
+                                    @if (!string.IsNullOrWhiteSpace(item.RelatedCode))
+                                    {
+                                        <small class="event-code"><bdi>@item.RelatedCode</bdi></small>
+                                    }
+                                    <small><bdi>@(draft.Date is { } date ? PersianDatePicker.Format(date) : "")</bdi> · <bdi>@draft.Time[..5]</bdi></small>
+                                    <small>@EventUserLabel(item)</small>
+                                </span>
+                                <span class="event-chevron" aria-hidden="true">@(selected ? "⌄" : "‹")</span>
+                            </button>
+                        }
+                        @if (_eventEditor is { } editor && row.Any(item => item.Id == editor.Item.Id))
+                        {
+                            <section id="production-event-editor" class="event-editor" aria-labelledby="production-event-title" @key="editor">
+                                <header>
+                                    <h4 id="production-event-title">ویرایش مرحله @ActionTitle(editor.Item)</h4>
+                                    <button type="button" class="editor-close" aria-label="بستن ویرایش مرحله" @onclick="CloseEvent">×</button>
+                                </header>
+                                <div class="event-date-editor">
+                                    <label for="production-event-user">ثبت‌کننده</label>
+                                    <select id="production-event-user" @bind="editor.UserId">
+                                        @if (!_users.Any(user => user.Id == editor.UserId))
+                                        {
+                                            <option value="@editor.UserId">@editor.Item.UserName</option>
+                                        }
+                                        @foreach (var user in _users)
+                                        {
+                                            <option value="@user.Id">@UserLabel(user)</option>
+                                        }
+                                    </select>
+                                    <span id="production-event-date-label">تاریخ ثبت (شمسی)</span>
+                                    <div role="group" aria-labelledby="production-event-date-label">
+                                        <PersianDatePicker @bind-Value="editor.Date" />
+                                    </div>
+                                    <label for="production-event-time">ساعت ثبت (به وقت ایران)</label>
+                                    <input id="production-event-time" type="time" step="1" value="@editor.Time" @onchange="e => editor.Time = e.Value?.ToString() ?? string.Empty" />
+                                </div>
+                                @if (_eventError is not null)
+                                {
+                                    <p class="event-error" role="alert">@_eventError</p>
+                                }
+                                <footer><button type="button" class="save-button" @onclick="() => StageEvent()">ثبت تغییرات</button></footer>
+                            </section>
+                        }
+                    }
+                </div>
+            }
+            <footer><button type="button" class="save-button save-all" @onclick="RequestSave" disabled="@_saving">ذخیره همه تغییرات</button></footer>
+        </section>
+    }
+</div>
+
+@if (_record is not null && _message is not null)
+{
+    <div class="confirm-backdrop production-edit-overlay" @onclick="DismissMessage">
+        <section class="confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="production-edit-feedback-title"
+                 aria-describedby="production-edit-feedback-message" @onclick:stopPropagation="true">
+            <div class="confirm-icon @(_messageError ? "error" : "")" aria-hidden="true">@(_messageError ? "!" : "✓")</div>
+            <h3 id="production-edit-feedback-title">@(_messageError ? "ذخیره انجام نشد" : "تغییرات ذخیره شد")</h3>
+            <p id="production-edit-feedback-message">@_message</p>
+            <div><button type="button" class="save-button" @onclick="DismissMessage">باشه</button></div>
+        </section>
+    </div>
 }
 
 @if(_confirming&&_record is not null)
 {
-    <div class="confirm-backdrop" @onclick="CloseConfirmation"><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-confirm-title" @onclick:stopPropagation="true"><div class="confirm-icon">✓</div><h3 id="edit-confirm-title">ذخیره تغییرات شناسنامه؟</h3><p>Scale‌ها، تعداد نوت کاسه‌ها، دیزاین و انجام‌دهندهٔ آن، تاریخ و ساعت و ثبت‌کننده‌های نمایش‌داده‌شده برای کد <strong>@_record.Code</strong> به‌روزرسانی می‌شوند.</p><div><button class="save-button" @onclick="SaveAsync" disabled="@_saving">@if(_saving){<span class="spinner-border spinner-border-sm"></span>}else{<span>تأیید و ذخیره</span>}</button><button class="secondary-button" @onclick="CloseConfirmation" disabled="@_saving">انصراف</button></div></section></div>
+    <div class="confirm-backdrop production-edit-overlay" @onclick="CloseConfirmation"><section class="confirm-dialog" role="dialog" aria-modal="true" aria-labelledby="edit-confirm-title" @onclick:stopPropagation="true"><div class="confirm-icon">✓</div><h3 id="edit-confirm-title">ذخیره تغییرات شناسنامه؟</h3><p>Scale‌ها، تعداد نوت کاسه‌ها، دیزاین و انجام‌دهندهٔ آن، تاریخ و ساعت و ثبت‌کننده‌های نمایش‌داده‌شده برای کد <strong>@_record.Code</strong> به‌روزرسانی می‌شوند.</p><div><button class="save-button" @onclick="SaveAsync" disabled="@_saving">@if(_saving){<span class="spinner-border spinner-border-sm"></span>}else{<span>تأیید و ذخیره</span>}</button><button class="secondary-button" @onclick="CloseConfirmation" disabled="@_saving">انصراف</button></div></section></div>
 }
 
 
@@ -110,6 +192,96 @@
     private List<UserDto> _users=[];
     private bool _loading,_saving,_confirming,_messageError;
     private string? _message;
+    private EventEditor? _eventEditor;
+    private string? _eventError;
+
+    private string? CurrentScaleName
+    {
+        get
+        {
+            var id = _record!.HandpanId.HasValue ? _record.HandpanScaleId : _record.Bowls.FirstOrDefault()?.ScaleId;
+            return _scales.FirstOrDefault(scale => scale.Id == id)?.Name
+                ?? (id.HasValue ? _record.HandpanScaleName ?? _record.Bowls.FirstOrDefault()?.ScaleName : null);
+        }
+    }
+
+    private IEnumerable<AdminEditableEventDto> DisplayEvents => _record!.Events.OrderBy(item => (ProductionAction)item.Action switch
+    {
+        ProductionAction.Created => 0,
+        ProductionAction.Dimple => 1,
+        ProductionAction.Shape => 2,
+        ProductionAction.Furnace => 3,
+        ProductionAction.Tune => 4,
+        ProductionAction.Glue => 5,
+        ProductionAction.FineTune => 6,
+        ProductionAction.QualityCheck => 7,
+        ProductionAction.Packaging => 8,
+        _ => 9
+    });
+
+    private sealed class EventEditor
+    {
+        public required AdminEditableEventDto Item { get; init; }
+        public Guid UserId { get; set; }
+        public DateTime? Date { get; set; }
+        public string Time { get; set; } = "";
+    }
+
+    private void OpenEvent(AdminEditableEventDto item)
+    {
+        if (_eventEditor?.Item.Id == item.Id)
+        {
+            CloseEvent();
+            return;
+        }
+
+        var draft = _dates[item.Id];
+        _eventEditor = new() { Item = item, UserId = item.UserId, Date = draft.Date, Time = draft.Time };
+        _eventError = null;
+    }
+
+    private void CloseEvent()
+    {
+        _eventEditor = null;
+        _eventError = null;
+    }
+
+    private bool StageEvent()
+    {
+        if (_eventEditor is not { } editor) return true;
+        if (!TryReadEventDate(editor.Date, editor.Time, out var local))
+        {
+            _eventError = "تاریخ و ساعت ثبت را کامل و معتبر وارد کنید.";
+            return false;
+        }
+
+        var draft = _dates[editor.Item.Id];
+        draft.Date = local.Date;
+        draft.Time = local.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        editor.Item.UserId = editor.UserId;
+        CloseEvent();
+        return true;
+    }
+
+    private void DismissMessage() => _message = null;
+
+    private string EventUserLabel(AdminEditableEventDto item)
+    {
+        var user = _users.FirstOrDefault(user => user.Id == item.UserId);
+        return user is null ? item.UserName : string.IsNullOrWhiteSpace(user.FullName) ? user.UserName : user.FullName;
+    }
+
+    private static bool TryReadEventDate(DateTime? date, string value, out DateTime local)
+    {
+        local = default;
+        if (!date.HasValue || !TimeOnly.TryParseExact(value, new[] { "HH:mm", "HH:mm:ss" },
+                CultureInfo.InvariantCulture, DateTimeStyles.None, out var time)) return false;
+        local = date.Value.Date.Add(time.ToTimeSpan());
+        return true;
+    }
+
+    private static string ActionTitle(AdminEditableEventDto item) => item.Action == (int)ProductionAction.FineTune
+        ? "فاین تیون" : item.ActionTitle;
     private readonly Dictionary<Guid, EventDateDraft> _dates=[];
     private sealed class EventDateDraft
     {
@@ -130,10 +302,9 @@
     private DateTime? EditedDate(AdminEditableEventDto item)
     {
         var draft=_dates[item.Id];
-        if(!draft.Date.HasValue || !TimeOnly.TryParseExact(draft.Time,new[]{"HH:mm","HH:mm:ss"},CultureInfo.InvariantCulture,DateTimeStyles.None,out var time))
+        if(!TryReadEventDate(draft.Date, draft.Time, out var local))
             throw new FormatException("تاریخ و ساعت همه عملیات‌ها را کامل و معتبر وارد کنید.");
-        var local=draft.Date.Value.Date.Add(time.ToTimeSpan());
-        if(local.Date==draft.OriginalLocal.Date && time==TimeOnly.FromDateTime(draft.OriginalLocal.AddTicks(-(draft.OriginalLocal.Ticks%TimeSpan.TicksPerSecond))))return null;
+        if(local.Date==draft.OriginalLocal.Date && TimeOnly.FromDateTime(local)==TimeOnly.FromDateTime(draft.OriginalLocal.AddTicks(-(draft.OriginalLocal.Ticks%TimeSpan.TicksPerSecond))))return null;
         return PersianDateTime.FromIranTime(local);
     }
 
@@ -145,7 +316,8 @@
 
     private async Task SearchAsync()
     {
-        if(string.IsNullOrWhiteSpace(_search.Code))return;
+        if(_loading || _saving || string.IsNullOrWhiteSpace(_search.Code))return;
+        CloseEvent();
         _loading=true;_message=null;_record=null;
         try{_record=await EditService.GetAsync(_search.Code);if(_record is null){_message="ساز یا کاسه‌ای با این کد پیدا نشد.";_messageError=true;}}
         catch{_message="ساز یا کاسه‌ای با این کد پیدا نشد یا بازیابی اطلاعات آن ممکن نیست.";_messageError=true;}
@@ -154,14 +326,14 @@
 
     private void RequestSave()
     {
-        if(_record is null)return;
+        if(_record is null || !StageEvent())return;
         if(_record.Bowls.Any(x=>x.NoteCount<0||(x.BowlType=="کاسه رو"&&x.NoteCount==0)))
         {_message="تعداد نوت کاسه رو باید مثبت باشد؛ تعداد منفی مجاز نیست.";_messageError=true;return;}
         try{foreach(var item in _record.Events)EditedDate(item);}
         catch(FormatException e){_message=e.Message;_messageError=true;return;}
         if(_designDrafts.Any(x=>x.Changed&&(!x.TypeId.HasValue||!x.UserId.HasValue))){_message="نوع دیزاین و انجام‌دهنده آن را انتخاب کنید.";_messageError=true;return;}_message=null;_confirming=true;
     }
-    private void CloseConfirmation()=>_confirming=false;
+    private void CloseConfirmation() { if (!_saving) _confirming = false; }
     private async Task SaveAsync()
     {
         if(_record is null||_saving)return;
@@ -173,7 +345,7 @@
             if(updated is null)throw new InvalidOperationException("Empty save response");
             var order=_record.Events.Select((x,i)=>(x.Id,i)).ToDictionary(x=>x.Id,x=>x.i);
             updated.Events=updated.Events.OrderBy(x=>order.GetValueOrDefault(x.Id,int.MaxValue)).ToList();
-            _record=updated;LoadDates();LoadDesigns();_confirming=false;_message="تغییرات شناسنامه با موفقیت ذخیره شد.";_messageError=false;
+            _record=updated;LoadDates();LoadDesigns();_confirming=false;_message="شناسنامه تولید کد "+_record.Code+" با موفقیت به‌روزرسانی شد.";_messageError=false;
         }
         catch(HttpRequestException e) when(e.StatusCode==System.Net.HttpStatusCode.Conflict)
         {_confirming=false;_message="تاریخ یکی از عملیات‌ها تغییر کرده است؛ دوباره جست‌وجو کنید و تغییرات را ثبت کنید.";_messageError=true;}
@@ -183,7 +355,19 @@
 
     private IEnumerable<ScaleDto> ScalesFor(int usage)=>_scales.Where(x=>(x.Usage&usage)==usage);
     private static string UserLabel(UserDto user)=>string.IsNullOrWhiteSpace(user.FullName)?user.UserName:$"{user.FullName} ({user.UserName})";
-    private static string ActionIcon(int action)=>action switch{2=>"D",3=>"S",4=>"B",5=>"G",6=>"T",7=>"F",8=>"Q",9=>"P",10=>"W",12=>"$",13=>"A",_=>"•"};
-    private void Reset(){_record=null;_message=null;_search.Code="";}
+    private static string ActionIcon(int action) => (ProductionAction)action switch
+    {
+        ProductionAction.Created => "document",
+        ProductionAction.Dimple => "dots",
+        ProductionAction.Shape => "hammer",
+        ProductionAction.Furnace => "fire",
+        ProductionAction.Tune => "music",
+        ProductionAction.Glue => "design",
+        ProductionAction.FineTune => "notes",
+        ProductionAction.QualityCheck => "status",
+        ProductionAction.Packaging => "cube",
+        _ => "clock"
+    };
+
     private sealed class SearchModel{public string Code{get;set;}="";}
 }

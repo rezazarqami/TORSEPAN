@@ -505,7 +505,7 @@ body .layout.theme-shell .main .content .sale-money-input{display:grid;grid-temp
 body .layout.theme-shell .main .content :is(.sale-dialog,.edit-sale-dialog) .inline-add{display:flex;gap:5px}
 body .layout.theme-shell .main .content :is(.sale-dialog,.edit-sale-dialog) .paid-field{padding:4px 8px}
 body .layout.theme-shell .main .content :is(.sale-dialog,.edit-sale-dialog) :is(.sale-close,header>button){background:#133d58;color:#edf5fc;border:1px solid #5a7890}
-body .layout.theme-shell .main:has(.sale-overlay),body .layout.theme-shell .main:has(.edit-sale-overlay){z-index:10001}
+body .layout.theme-shell .main:has(.sale-overlay,.edit-sale-overlay,.production-edit-overlay){z-index:10001}
 @media(max-width:359px){body .layout.theme-shell .main .content .sale-money-group{grid-template-columns:72px minmax(0,1fr)}body .layout.theme-shell .main .content .sale-money-input{grid-template-columns:minmax(0,1fr) 90px}body .layout.theme-shell .main .content :is(.sale-fields,.edit-sale-fields){gap:6px;padding:8px}}
 
 /* Keep navigation accessible while typing, including WebViews whose keyboard

@@ -9,7 +9,7 @@
 }
 @code {
     private string _code = "";
-    private bool IsExcluded => new[] { "", "/dimpling", "/production/process", "/my-activity", "/my-account", "/notifications" }.Contains(new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
+    private bool IsExcluded => new[] { "", "/dimpling", "/production/process", "/admin/production-edit", "/my-activity", "/my-account", "/notifications" }.Contains(new Uri(Navigation.Uri).AbsolutePath.TrimEnd('/'), StringComparer.OrdinalIgnoreCase);
     protected override void OnInitialized() => Navigation.LocationChanged += LocationChanged;
     private void LocationChanged(object? sender, Microsoft.AspNetCore.Components.Routing.LocationChangedEventArgs e)
     {
