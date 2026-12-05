@@ -143,32 +143,34 @@
             }
         </div>
 
+        var displayEvents = DisplayEvents.ToArray();
         <section class="operations-section" aria-labelledby="production-steps-title">
             <header>
                 <h3 id="production-steps-title">مراحل تولید و ویرایش</h3>
-                <span>@_record.Events.Count عملیات</span>
+                <span>@displayEvents.Length عملیات</span>
             </header>
-            @if (_record.Events.Count == 0)
+            @if (displayEvents.Length == 0)
             {
                 <p class="empty-events">هنوز عملیاتی برای این کد ثبت نشده است.</p>
             }
             else
             {
                 <div class="event-list">
-                    @foreach (var row in DisplayEvents.Chunk(2))
+                    @foreach (var row in displayEvents.Chunk(2))
                     {
                         @foreach (var item in row)
                         {
                             var draft = _dates[item.Id];
+                            var relatedCode = IsPairedGlue(item) ? "کاسه رو و زیر" : item.RelatedCode;
                             var selected = _eventEditor?.Item.Id == item.Id;
                             <button type="button" class="event-card" @key="item.Id" aria-expanded="@(selected ? "true" : "false")"
                                     aria-controls="@(selected ? "production-event-editor" : null)" @onclick="() => OpenEvent(item)">
                                 <span class="event-mark" aria-hidden="true"><PassportIcon Kind="@ActionIcon(item.Action)" /></span>
                                 <span class="event-title">
                                     <strong>@ActionTitle(item)</strong>
-                                    @if (!string.IsNullOrWhiteSpace(item.RelatedCode))
+                                    @if (!string.IsNullOrWhiteSpace(relatedCode))
                                     {
-                                        <small class="event-code"><bdi>@item.RelatedCode</bdi></small>
+                                        <small class="event-code"><bdi>@relatedCode</bdi></small>
                                     }
                                     <small><bdi>@(draft.Date is { } date ? PersianDatePicker.Format(date) : "")</bdi> · <bdi>@draft.Time[..5]</bdi></small>
                                     <small>@EventUserLabel(item)</small>
@@ -274,7 +276,14 @@
         }
     }
 
-    private IEnumerable<AdminEditableEventDto> DisplayEvents => _record!.Events.OrderBy(item => (ProductionAction)item.Action switch
+    private bool IsPairedGlue(AdminEditableEventDto item) =>
+        _record?.AssemblyId is not null && item.Action == (int)ProductionAction.Glue;
+
+    // The edit record resolves both bowls to their shared assembly.
+    private IEnumerable<AdminEditableEventDto> DisplayEvents => _record!.Events
+        .GroupBy(item => IsPairedGlue(item) ? (Shared: true, Id: Guid.Empty) : (Shared: false, Id: item.Id))
+        .Select(group => group.First())
+        .OrderBy(item => (ProductionAction)item.Action switch
     {
         ProductionAction.Created => 0,
         ProductionAction.Dimple => 1,
@@ -336,10 +345,19 @@
             return false;
         }
 
-        var draft = _dates[editor.Item.Id];
-        draft.Date = local.Date;
-        draft.Time = local.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
-        editor.Item.UserId = editor.UserId;
+        var source = _dates[editor.Item.Id];
+        var time = local.ToString("HH:mm:ss", CultureInfo.InvariantCulture);
+        var dateChanged = source.Date != local.Date || source.Time != time;
+        var events = IsPairedGlue(editor.Item) ? _record!.Events.Where(IsPairedGlue) : [editor.Item];
+        foreach (var item in events)
+        {
+            item.UserId = editor.UserId;
+            if (dateChanged)
+            {
+                _dates[item.Id].Date = local.Date;
+                _dates[item.Id].Time = time;
+            }
+        }
         CloseEvent();
         return true;
     }
