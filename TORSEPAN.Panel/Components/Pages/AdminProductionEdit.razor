@@ -51,28 +51,97 @@
             <span class="stage-pill">@_record.StageTitle</span>
         </section>
 
-        <details class="technical-settings">
-            <summary>اسکیل، تعداد نوت و دیزاین</summary>
-    <section class="edit-section">
-        <header><div><small>تنظیمات فنی</small><h3>Scale و تعداد نوت کاسه‌ها</h3></div><span>@_record.Bowls.Count کاسه مرتبط</span></header>
-        <div class="scale-grid">
-            @if(_record.HandpanId.HasValue)
+        <div class="event-list technical-cards">
+            <button type="button" class="event-card" aria-expanded="@(_technicalEditor == TechnicalEditor.Scale ? "true" : "false")"
+                    aria-controls="production-technical-editor" @onclick="() => OpenTechnical(TechnicalEditor.Scale)">
+                <span class="event-mark" aria-hidden="true"><PassportIcon Kind="music" /></span>
+                <span class="event-title"><strong>اسکیل</strong><small>اسکیل و تعداد نوت</small></span>
+                <span class="event-chevron" aria-hidden="true">@(_technicalEditor == TechnicalEditor.Scale ? "⌄" : "‹")</span>
+            </button>
+            <button type="button" class="event-card" aria-expanded="@(_technicalEditor == TechnicalEditor.Design ? "true" : "false")"
+                    aria-controls="production-technical-editor" @onclick="() => OpenTechnical(TechnicalEditor.Design)">
+                <span class="event-mark" aria-hidden="true"><PassportIcon Kind="design" /></span>
+                <span class="event-title"><strong>دیزاین</strong><small>نوع و انجام‌دهنده</small></span>
+                <span class="event-chevron" aria-hidden="true">@(_technicalEditor == TechnicalEditor.Design ? "⌄" : "‹")</span>
+            </button>
+
+            @if (_technicalEditor is { } technical)
             {
-                <article class="scale-card handpan-scale"><div class="card-icon">🎵</div><div class="scale-copy"><small>Scale نهایی ساز</small><strong>@_record.Code</strong><span>هماهنگ با شناسنامه ساز</span></div><label><span>انتخاب Scale</span><select @bind="_record.HandpanScaleId"><option value="">بدون Scale</option>@foreach(var scale in ScalesFor(4)){<option value="@scale.Id">@scale.Name</option>}</select></label></article>
-            }
-            @foreach(var bowl in _record.Bowls)
-            {
-                <article class="scale-card"><div class="card-icon">🥣</div><div class="scale-copy"><small>@bowl.BowlType</small><strong>@bowl.Code</strong><span>@bowl.Material • @bowl.StageTitle</span></div><label><span>Scale این کاسه</span><select @bind="bowl.ScaleId"><option value="">بدون Scale</option>@foreach(var scale in ScalesFor(bowl.BowlType.Contains("رو")?1:2)){<option value="@scale.Id">@scale.Name</option>}</select></label><label><span>تعداد نوت ثبت‌شده در شیپ</span><input type="number" min="@(bowl.BowlType=="کاسه رو"?1:0)" step="1" @bind="bowl.NoteCount" placeholder="نامشخص" disabled="@(bowl.BowlType=="کاسه زیر خام")" /><small>خالی: تعداد نوت بدون تغییر می‌ماند</small></label></article>
+                <section id="production-technical-editor" class="event-editor technical-editor" aria-labelledby="production-technical-title" @key="technical">
+                    <header>
+                        <h4 id="production-technical-title">@(technical == TechnicalEditor.Scale ? "ویرایش اسکیل و تعداد نوت" : "ویرایش دیزاین")</h4>
+                        <button type="button" class="editor-close" aria-label="بستن کارت" @onclick="CloseTechnical">×</button>
+                    </header>
+                    @if (technical == TechnicalEditor.Scale)
+                    {
+                        @foreach (var bowl in _record.Bowls.OrderBy(bowl => bowl.BowlType != "کاسه رو"))
+                        {
+                            var isTop = bowl.BowlType == "کاسه رو";
+                            var usage = isTop ? ScaleUsage.TopBowl : ScaleUsage.BottomBowl;
+                            <div class="technical-row" @key="bowl.Id">
+                                <label>
+                                    <span>اسکیل @bowl.BowlType</span>
+                                    <select @bind="bowl.ScaleId" dir="auto">
+                                        <option value="">بدون اسکیل</option>
+                                        @foreach (var scale in ScalesFor((int)usage))
+                                        {
+                                            <option value="@scale.Id">@scale.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                                @if (bowl.BowlType != "کاسه زیر خام")
+                                {
+                                    <label>
+                                        <span>تعداد نوت</span>
+                                        <input aria-label="تعداد نوت @bowl.BowlType" type="number" min="@(isTop ? 1 : 0)" step="1"
+                                               @bind="bowl.NoteCount" placeholder="نامشخص" />
+                                    </label>
+                                }
+                            </div>
+                        }
+                        @if (_record.HandpanId.HasValue)
+                        {
+                            <div class="technical-row">
+                                <label>
+                                    <span>اسکیل ساز</span>
+                                    <select @bind="_record.HandpanScaleId" dir="auto">
+                                        <option value="">بدون اسکیل</option>
+                                        @foreach (var scale in ScalesFor((int)ScaleUsage.Handpan))
+                                        {
+                                            <option value="@scale.Id">@scale.Name</option>
+                                        }
+                                    </select>
+                                </label>
+                            </div>
+                        }
+                    }
+                    else
+                    {
+                        @if (_designDrafts.Count == 0)
+                        {
+                            <p class="empty-events">کاسه‌ای برای ویرایش دیزاین وجود ندارد.</p>
+                        }
+                        @foreach (var design in _designDrafts)
+                        {
+                            <div class="technical-row design-fields" @key="design">
+                                <strong>@design.Label</strong>
+                                <label>
+                                    <span>نوع دیزاین</span>
+                                    <CompactPicker TValue="Guid?" Title="نوع دیزاین" Options="DesignOptions"
+                                                   @bind-Value="design.TypeId" @bind-Value:after="() => design.Changed = true" />
+                                </label>
+                                <label>
+                                    <span>انجام‌دهنده</span>
+                                    <CompactPicker TValue="Guid?" Title="انجام‌دهنده دیزاین" Options="DesignerOptions"
+                                                   @bind-Value="design.UserId" @bind-Value:after="() => design.Changed = true" />
+                                </label>
+                            </div>
+                        }
+                    }
+                    <footer><button type="button" class="save-button" @onclick="CloseTechnical">ثبت تغییرات</button></footer>
+                </section>
             }
         </div>
-    </section>
-
-    <section class="edit-section"><header><h3>نوع دیزاین و انجام‌دهنده</h3></header>
-    <div class="scale-grid">@foreach(var design in _designDrafts){<article class="scale-card"><strong>@design.Label</strong>
-    <label>نوع دیزاین<CompactPicker TValue="Guid?" Title="نوع دیزاین" Options="DesignOptions" @bind-Value="design.TypeId" @bind-Value:after="()=>design.Changed=true" /></label>
-    <label>انجام‌دهنده دیزاین<CompactPicker TValue="Guid?" Title="انجام‌دهنده دیزاین" Options="DesignerOptions" @bind-Value="design.UserId" @bind-Value:after="()=>design.Changed=true" /></label>
-    </article>}</div></section>
-        </details>
 
         <section class="operations-section" aria-labelledby="production-steps-title">
             <header>
@@ -227,8 +296,20 @@
         public string Time { get; set; } = "";
     }
 
+    private enum TechnicalEditor { Scale, Design }
+    private TechnicalEditor? _technicalEditor;
+
+    private void OpenTechnical(TechnicalEditor editor)
+    {
+        CloseEvent();
+        _technicalEditor = _technicalEditor == editor ? null : editor;
+    }
+
+    private void CloseTechnical() => _technicalEditor = null;
+
     private void OpenEvent(AdminEditableEventDto item)
     {
+        CloseTechnical();
         if (_eventEditor?.Item.Id == item.Id)
         {
             CloseEvent();
@@ -318,6 +399,7 @@
     {
         if(_loading || _saving || string.IsNullOrWhiteSpace(_search.Code))return;
         CloseEvent();
+        CloseTechnical();
         _loading=true;_message=null;_record=null;
         try{_record=await EditService.GetAsync(_search.Code);if(_record is null){_message="ساز یا کاسه‌ای با این کد پیدا نشد.";_messageError=true;}}
         catch{_message="ساز یا کاسه‌ای با این کد پیدا نشد یا بازیابی اطلاعات آن ممکن نیست.";_messageError=true;}
@@ -345,7 +427,7 @@
             if(updated is null)throw new InvalidOperationException("Empty save response");
             var order=_record.Events.Select((x,i)=>(x.Id,i)).ToDictionary(x=>x.Id,x=>x.i);
             updated.Events=updated.Events.OrderBy(x=>order.GetValueOrDefault(x.Id,int.MaxValue)).ToList();
-            _record=updated;LoadDates();LoadDesigns();_confirming=false;_message="شناسنامه تولید کد "+_record.Code+" با موفقیت به‌روزرسانی شد.";_messageError=false;
+            _record=updated;LoadDates();LoadDesigns();CloseTechnical();_confirming=false;_message="شناسنامه تولید کد "+_record.Code+" با موفقیت به‌روزرسانی شد.";_messageError=false;
         }
         catch(HttpRequestException e) when(e.StatusCode==System.Net.HttpStatusCode.Conflict)
         {_confirming=false;_message="تاریخ یکی از عملیات‌ها تغییر کرده است؛ دوباره جست‌وجو کنید و تغییرات را ثبت کنید.";_messageError=true;}
