@@ -97,7 +97,21 @@ await using var sp=services.BuildServiceProvider(); await using var renderer=new
 foreach(var editing in new[]{false,true})
 {
     var html = await renderer.Dispatcher.InvokeAsync(async()=>WebUtility.HtmlDecode((await renderer.RenderComponentAsync<PlanPreview>(ParameterView.FromDictionary(new Dictionary<string,object?>{{"Editing",editing}}))).ToHtmlString()));
-    Check(html.Contains("فواد") && (editing? html.Contains("type=\"number\"") && html.Contains("تأیید برنامهٔ روزانه"):html.Contains("✓ تکمیل")&&html.Contains("✕ تکمیل نشده")),editing?"real editor renders targets, notes and dated confirmation":"real report renders per-task success/failure");
+    if (editing)
+    {
+        Check(html.Contains("فواد") && html.Contains("type=\"number\"") && html.Contains("تأیید برنامهٔ روزانه"),
+            "real editor renders targets and dated confirmation");
+    }
+    else
+    {
+        Check(System.Text.RegularExpressions.Regex.Matches(html, "<th scope=\"row\"[^>]*>").Count == report.Users.Count
+            && System.Text.RegularExpressions.Regex.Matches(html, "فواد").Count == 1
+            && html.Contains("دیمپل کاسه رو") && html.Contains("دیمپل کاسه زیر"),
+            "management report renders each name once and groups that person's operations");
+        Check(System.Text.RegularExpressions.Regex.IsMatch(html, "<strong[^>]*>90%</strong>") && html.Contains("aria-label=\"بدون هدف\"")
+            && !html.Contains("plan-person-index"),
+            "overachievement does not offset another operation's shortfall and missing targets have no percentage");
+    }
     if(editing) await renderer.Dispatcher.InvokeAsync(async()=> {
         var instance=PlanPreview.Instance!;
         var field=typeof(WorkPlanBoard).GetField("_data",BindingFlags.Instance|BindingFlags.NonPublic)!;
