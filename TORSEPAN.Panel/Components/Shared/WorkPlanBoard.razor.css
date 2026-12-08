@@ -106,7 +106,7 @@
 
 .report-achievement.complete { color: #8be0a9; }
 .report-achievement.zero { color: #ff9b9b; }
-.report-achievement strong { white-space: nowrap; font-variant-numeric: tabular-nums; }
+.report-achievement strong { color: inherit !important; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .report-track {
     flex: 1;
     max-width: 86px;
