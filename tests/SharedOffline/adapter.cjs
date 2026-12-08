@@ -228,16 +228,16 @@ test('daily calendar separates completed fine tune after a rejected QC across da
  w.events=[
   e(80,handpanId,8,3,'2026-10-17T10:00:00Z'),
   e(81,handpanId,7,1,'2026-10-18T09:00:00Z'),
-  e(82,handpanId,7,1,'2026-10-18T10:00:00Z'),
+  e(82,handpanId,15,1,'2026-10-18T10:00:00Z'),
   e(83,normal,8,1,'2026-10-18T08:00:00Z'),
   e(84,normal,7,1,'2026-10-18T11:00:00Z')
  ];
  const {dailyUserOperations,monthlyUserOperations}=harness(s).request('GET','production/dashboard?section=daily').value;
  const returned=dailyUserOperations.find(row=>row.operation==='فاین تیون مجدد');
- assert.equal(returned.count,1);
- assert.deepEqual(returned.codes,['HP-50']);
- assert.equal(dailyUserOperations.find(row=>row.operation==='فاین تیون').count,2);
- assert.equal(monthlyUserOperations.find(row=>row.operation==='فاین تیون').count,3);
+ assert.equal(returned.count,2);
+ assert.deepEqual(returned.codes,['HP-50','HP-50']);
+ assert.equal(dailyUserOperations.find(row=>row.operation==='فاین تیون').count,1);
+ assert.equal(monthlyUserOperations.find(row=>row.operation==='فاین تیون').count,1);
 });
 
 
@@ -257,5 +257,22 @@ test('assembled passport exposes a separate timestamp for each bowl',()=>{
  assert.deepEqual(parts.map(({label,performedAt})=>[label,performedAt]),[
   ['پخت کاسه رو','2026-10-17T08:20:00Z'],
   ['پخت کاسه زیر','2026-10-18T10:42:00Z']
+ ]);
+});
+
+test('offline approved passport preserves the original fine tuner and only the latest QC approval',()=>{
+ const s=fixture(),w=s.snapshot.workspace.sections,top=s.snapshot.bowls[0],handpanId=id(50);
+ const bottom={...top,id:id(30),code:'BOTTOM',type:2,hasNotes:false,pairCode:top.code,instrumentCode:'HP-50',stage:16};
+ Object.assign(top,{instrumentCode:'HP-50',pairCode:bottom.code,stage:16});
+ s.snapshot.bowls.push(bottom);
+ w.assemblies=[{id:id(70),topBowlId:top.id,bottomBowlId:bottom.id}];
+ w.handpans=[{id:handpanId,serialNumber:'HP-50',assemblyId:id(70)}];
+ const event=(n,hour,action,result,userId)=>({id:id(n),handpanId,action,result,userId,eventDate:'2026-10-18T'+hour+':00:00Z',description:'Recorded'});
+ w.events=[event(80,'08',7,1,id(1)),event(81,'09',8,3,id(2)),event(82,'10',7,1,id(2)),event(83,'11',15,1,id(2)),event(84,'12',8,1,id(1))];
+ const response=harness(s).request('GET','bowls/dimpling/VS-001');
+ assert.equal(response.status,200);
+ const timeline=response.value.history.filter(e=>[7,8,15].includes(e.action));
+ assert.deepEqual(timeline.map(e=>[e.action,e.performedAt,e.details]),[
+  [7,'2026-10-18T08:00:00Z',''],[8,'2026-10-18T12:00:00Z','']
  ]);
 });

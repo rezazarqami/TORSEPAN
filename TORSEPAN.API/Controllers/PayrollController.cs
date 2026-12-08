@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 using QuestPDF.Fluent;
 using QuestPDF.Helpers;
@@ -242,6 +243,7 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             var enteredIds = await db.ProductionEvents.AsNoTracking()
                 .Where(x => x.EventDate >= startUtc && x.EventDate < endUtc && x.Result == EventResult.Completed &&
                             x.HandpanId.HasValue && !x.Description.StartsWith("LEGACY_STOCK:") && selectedActions.Contains(x.Action))
+                .WithoutFineTuneRework(db.ProductionEvents)
                 .Select(x => x.HandpanId!.Value).Distinct().ToListAsync(ct);
             handpanIds = enteredIds.Where(x => !alreadyPaid.Contains(x)).ToList();
             var handpans = await db.Handpans.AsNoTracking().Include(x => x.Assembly)
@@ -301,7 +303,7 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
                                     (x.BowlId.HasValue && bowlIds.Contains(x.BowlId.Value)))
             : eventQuery.Where(x => x.EventDate >= startUtc && x.EventDate < endUtc);
 
-        var events = await eventQuery.ToListAsync(ct);
+        var events = await eventQuery.WithoutFineTuneRework(db.ProductionEvents).ToListAsync(ct);
         var rates = await db.PayrollRates.AsNoTracking().Include(x => x.Material).Include(x => x.Scale).ToListAsync(ct);
         var designTypes = await db.DesignTypes.AsNoTracking().ToDictionaryAsync(x => x.Id, ct);
         var lines = events.GroupBy(x => new

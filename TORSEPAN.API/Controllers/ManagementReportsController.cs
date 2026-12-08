@@ -12,6 +12,7 @@ using TORSEPAN.API.Reporting;
 using TORSEPAN.API.Services;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -91,7 +92,7 @@ public sealed class ManagementReportsController(TORSEPANDbContext db, IHttpClien
     {
         var (start,end)=Range(request.From,request.To);
         var allEvents=await db.ProductionEvents.AsNoTracking().Include(x=>x.User)
-            .Where(x=>x.Result==EventResult.Completed&&!x.Description.StartsWith(LegacyStockRecord.Prefix)).ToListAsync(ct);
+            .Where(x=>x.Result==EventResult.Completed&&!x.Description.StartsWith(LegacyStockRecord.Prefix)).WithoutFineTuneRework(db.ProductionEvents).ToListAsync(ct);
         var importedHandpans=(await db.ProductionEvents.AsNoTracking()
             .Where(x=>x.Action==ProductionAction.Created&&x.Result==EventResult.Completed&&x.HandpanId.HasValue&&
                 x.Description.StartsWith(LegacyStockRecord.ImportPrefix))

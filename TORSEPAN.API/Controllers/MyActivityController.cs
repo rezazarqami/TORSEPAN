@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -28,25 +29,32 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
         var query=db.ProductionEvents.AsNoTracking().Where(x=>x.UserId==userId&&x.EventDate>=startUtc&&x.EventDate<endUtc
             &&!x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:")&&x.Description!="Released from glue room"
             &&x.Action!=ProductionAction.Sale&&x.Action!=ProductionAction.Created&&x.Action!=ProductionAction.Packaging);
+        var legacyRework = FineTuneRework.LegacyEvents(query, db.ProductionEvents).Select(e => e.Id);
+        var classified = query.Select(e => new
+        {
+            Event = e,
+            Action = e.Action == ProductionAction.FineTune && legacyRework.Contains(e.Id)
+                ? ProductionAction.FineTuneRework : e.Action
+        });
         var total=await query.CountAsync(ct);
         var completed=await query.CountAsync(x=>x.Result==EventResult.Completed,ct);
-        var summaryRows=await query.Where(x=>x.Result==EventResult.Completed).GroupBy(x=>new{
+        var summaryRows=await classified.Where(x=>x.Event.Result==EventResult.Completed).GroupBy(x=>new{
                 x.Action,
-                BowlType=x.Bowl!=null?(BowlType?)x.Bowl.BowlType:null,
-                IsExport=EF.Functions.ILike(x.Description,"%export%")||
-                    (x.Handpan!=null&&x.Handpan.ExportWarehouseLocation.HasValue)||
-                    (x.Bowl!=null&&x.Bowl.ExportWarehouseLocation.HasValue)
+                BowlType=x.Event.Bowl!=null?(BowlType?)x.Event.Bowl.BowlType:null,
+                IsExport=EF.Functions.ILike(x.Event.Description,"%export%")||
+                    (x.Event.Handpan!=null&&x.Event.Handpan.ExportWarehouseLocation.HasValue)||
+                    (x.Event.Bowl!=null&&x.Event.Bowl.ExportWarehouseLocation.HasValue)
             }).Select(x=>new{x.Key.Action,x.Key.BowlType,x.Key.IsExport,Count=x.Count()})
             .OrderByDescending(x=>x.Count).ToListAsync(ct);
-        var rows=await query.OrderByDescending(x=>x.EventDate).ThenBy(x=>x.Id)
+        var rows=await classified.OrderByDescending(x=>x.Event.EventDate).ThenBy(x=>x.Event.Id)
             .Skip((page-1)*50).Take(50).Select(x=>new{
-                x.Id,x.EventDate,x.Action,x.Result,x.Duration,x.Description,
-                Code=x.Bowl!=null?x.Bowl.ProductionCode:x.Handpan!=null?x.Handpan.SerialNumber:
-                    x.Assembly!=null?x.Assembly.TopBowl.ProductionCode+" / "+x.Assembly.BottomBowl.ProductionCode:"",
-                BowlType=x.Bowl!=null?(BowlType?)x.Bowl.BowlType:null,
-                IsExport=EF.Functions.ILike(x.Description,"%export%")||
-                    (x.Handpan!=null&&x.Handpan.ExportWarehouseLocation.HasValue)||
-                    (x.Bowl!=null&&x.Bowl.ExportWarehouseLocation.HasValue)
+                x.Event.Id,x.Event.EventDate,x.Action,x.Event.Result,x.Event.Duration,x.Event.Description,
+                Code=x.Event.Bowl!=null?x.Event.Bowl.ProductionCode:x.Event.Handpan!=null?x.Event.Handpan.SerialNumber:
+                    x.Event.Assembly!=null?x.Event.Assembly.TopBowl.ProductionCode+" / "+x.Event.Assembly.BottomBowl.ProductionCode:"",
+                BowlType=x.Event.Bowl!=null?(BowlType?)x.Event.Bowl.BowlType:null,
+                IsExport=EF.Functions.ILike(x.Event.Description,"%export%")||
+                    (x.Event.Handpan!=null&&x.Event.Handpan.ExportWarehouseLocation.HasValue)||
+                    (x.Event.Bowl!=null&&x.Event.Bowl.ExportWarehouseLocation.HasValue)
             }).ToListAsync(ct);
         return Ok(new{From=start,To=end,Total=total,Completed=completed,Page=page,PageSize=50,
             Summary=summaryRows.Select(x=>new{Operation=OperationLabel(x.Action,x.BowlType,x.IsExport),x.Count}),
@@ -90,7 +98,7 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
             .Include(x=>x.Handpan)!.ThenInclude(x=>x.Assembly).ThenInclude(x=>x.TopBowl).ThenInclude(x=>x.Material)
             .Where(x=>x.UserId==userId&&x.Result==EventResult.Completed&&!x.IsPayrollExcluded&&!x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:")&&x.Description!="Released from glue room"&&
                 ((x.HandpanId.HasValue&&eligibleHandpanIds.Contains(x.HandpanId.Value))||(x.AssemblyId.HasValue&&eligibleAssemblyIds.Contains(x.AssemblyId.Value))||(x.BowlId.HasValue&&eligibleBowlIds.Contains(x.BowlId.Value)))&&
-                (x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Glue||x.Action==ProductionAction.Tune||x.Action==ProductionAction.FineTune||x.Action==ProductionAction.Design)).ToListAsync(ct);
+                (x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Glue||x.Action==ProductionAction.Tune||x.Action==ProductionAction.FineTune||x.Action==ProductionAction.Design)).WithoutFineTuneRework(db.ProductionEvents).ToListAsync(ct);
         var rates=await db.PayrollRates.AsNoTracking().ToListAsync(ct);var designs=await db.DesignTypes.AsNoTracking().ToDictionaryAsync(x=>x.Id,ct);
         var lines=events.GroupBy(x=>new{x.Action,IsExport=(x.HandpanId.HasValue&&exportHandpanIds.Contains(x.HandpanId.Value))||
                 (x.AssemblyId.HasValue&&exportAssemblyIds.Contains(x.AssemblyId.Value))||
@@ -121,7 +129,7 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
     private static string Operation(ProductionAction a)=>a switch{
         ProductionAction.Created=>"ثبت اولیه",ProductionAction.Dimple=>"دیمپل",ProductionAction.Shape=>"شیپ",
         ProductionAction.Furnace=>"پخت",ProductionAction.Glue=>"چسب",ProductionAction.Tune=>"تیون",
-        ProductionAction.FineTune=>"فاین‌تیون",ProductionAction.QualityCheck=>"کنترل کیفیت",
+        ProductionAction.FineTune=>"فاین‌تیون",ProductionAction.FineTuneRework=>FineTuneRework.Title,ProductionAction.QualityCheck=>"کنترل کیفیت",
         ProductionAction.Packaging=>"بسته‌بندی",ProductionAction.Design=>"دیزاین",ProductionAction.Sale=>"فروش",
         ProductionAction.WarehouseEntry=>"ورود به انبار",ProductionAction.Reject=>"برگشتی",_=>a.ToString()};
     private static string Result(EventResult r)=>r switch{
@@ -134,7 +142,7 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
         if(text.StartsWith("Shape completed"))return "شیپ تکمیل شد";
         return text switch{
             "Dimple completed"=>"دیمپل تکمیل شد","Tune completed"=>"تیون تکمیل شد",
-            "Bake completed"=>"پخت تکمیل شد","Final tune completed"=>"فاین‌تیون تکمیل شد",
+            "Final tune rework completed"=>FineTuneRework.Title,"Bake completed"=>"پخت تکمیل شد","Final tune completed"=>"فاین‌تیون تکمیل شد",
             "Export packaging completed"=>"بسته‌بندی صادراتی تکمیل شد",_=>text};
     }
     private static string PackagingDetails(string value)

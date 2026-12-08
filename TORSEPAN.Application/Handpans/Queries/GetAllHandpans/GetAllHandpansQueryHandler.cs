@@ -1,6 +1,7 @@
 using MediatR;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 
 namespace TORSEPAN.Application.Handpans.Queries.GetAllHandpans;
 
@@ -22,10 +23,14 @@ public sealed class GetAllHandpansQueryHandler
 
         return handpans.Select(x =>
         {
+            var legacyRework = FineTuneRework.LegacyIds(x.ProductionEvents);
+            var latestQc = FineTuneRework.LatestQualityDecision(x.ProductionEvents);
             var operations = x.ProductionEvents
                 .Concat(x.Assembly.TopBowl.ProductionEvents)
                 .Concat(x.Assembly.BottomBowl.ProductionEvents)
-                .Where(e => e.Result == EventResult.Completed && e.Description != "Released from glue room" && e.Action != ProductionAction.Shape)
+                .Where(e => e.Result == EventResult.Completed && e.Description != "Released from glue room" &&
+                    e.Action is not (ProductionAction.Shape or ProductionAction.FineTuneRework) &&
+                    !legacyRework.Contains(e.Id) && (e.Action != ProductionAction.QualityCheck || e.Id == latestQc?.Id))
                 .GroupBy(e => e.Action)
                 .Select(group => new HandpanOperationDto(
                     (int)group.Key,

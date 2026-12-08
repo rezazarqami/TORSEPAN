@@ -23,5 +23,6 @@ public enum ProductionAction
     Reject = 11,
     Sale = 12,
     Design = 13,
-    WarehouseTransfer = 14
+    WarehouseTransfer = 14,
+    FineTuneRework = 15
 }

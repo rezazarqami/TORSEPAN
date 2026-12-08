@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -62,6 +63,7 @@ public sealed class WorkPlansController(TORSEPANDbContext db) : ControllerBase
         var end = start.AddDays(1);
         var actual = await db.ProductionEvents.AsNoTracking().Where(x => ids.Contains(x.UserId) && x.EventDate >= start && x.EventDate < end
             && x.Result == EventResult.Completed && !x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:") && x.Description != "Released from glue room")
+            .WithoutFineTuneRework(db.ProductionEvents)
             .GroupBy(x => new { x.UserId, x.Action, BowlType = x.Bowl != null ? (int)x.Bowl.BowlType : 0 })
             .Select(g => new { g.Key.UserId, g.Key.Action, g.Key.BowlType, Count = g.Count() }).ToListAsync(ct);
         var rows = users.Select(u => {

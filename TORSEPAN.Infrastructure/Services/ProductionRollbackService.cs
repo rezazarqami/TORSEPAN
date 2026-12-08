@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.Infrastructure.Services;
@@ -98,18 +99,35 @@ public sealed class ProductionRollbackService(TORSEPANDbContext db) : IProductio
             db.Handpans.Remove(handpan); db.HandpanAssemblies.Remove(handpan.Assembly);
             await db.SaveChangesAsync(ct); return true;
         }
-        ProductionStage previous; ProductionAction? action = null; string? description = null;
+        var history = await db.ProductionEvents.Where(x => x.HandpanId == handpan.Id &&
+                !x.Description.StartsWith("NOTE:"))
+            .OrderByDescending(x => x.EventDate).ThenByDescending(x => x.Id).ToListAsync(ct);
+        var latestQc = FineTuneRework.LatestQualityDecision(history);
+        ProductionStage previous;
+        ProductionEvent? undone;
         switch (handpan.Stage)
         {
-            case ProductionStage.WaitingForFinalTune: previous = ProductionStage.GlueRoom; description = "Released from glue room"; break;
-            case ProductionStage.WaitingForQualityControl: previous = ProductionStage.WaitingForFinalTune; action = ProductionAction.FineTune; break;
-            case ProductionStage.WaitingForPackaging: previous = ProductionStage.WaitingForQualityControl; action = ProductionAction.QualityCheck; break;
-            default: return false;
+            case ProductionStage.WaitingForFinalTune when latestQc?.Result == EventResult.Rejected:
+                previous = ProductionStage.WaitingForQualityControl;
+                undone = latestQc;
+                break;
+            case ProductionStage.WaitingForFinalTune:
+                previous = ProductionStage.GlueRoom;
+                undone = history.FirstOrDefault(e => e.Description == "Released from glue room");
+                break;
+            case ProductionStage.WaitingForQualityControl:
+                previous = ProductionStage.WaitingForFinalTune;
+                undone = history.FirstOrDefault(e => e.Result == EventResult.Completed &&
+                    e.Action is ProductionAction.FineTune or ProductionAction.FineTuneRework);
+                break;
+            case ProductionStage.WaitingForPackaging:
+                previous = ProductionStage.WaitingForQualityControl;
+                undone = latestQc?.Result == EventResult.Completed ? latestQc : null;
+                break;
+            default:
+                return false;
         }
-        var events = db.ProductionEvents.Where(x => x.HandpanId == handpan.Id);
-        if (action.HasValue) events = events.Where(x => x.Action == action.Value);
-        if (description is not null) events = events.Where(x => x.Description == description);
-        db.ProductionEvents.RemoveRange(await events.ToListAsync(ct));
+        if (undone is not null) db.ProductionEvents.Remove(undone);
         handpan.ChangeStage(previous); handpan.ChangeStatus(ProductionStatus.Waiting);
         foreach (var bowl in bowls) { bowl.ChangeStage(previous); bowl.MarkAsWaiting(); }
         await db.SaveChangesAsync(ct); return true;

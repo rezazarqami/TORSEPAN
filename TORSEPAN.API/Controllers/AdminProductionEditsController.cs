@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Application;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -130,7 +131,7 @@ public sealed class AdminProductionEditsController(TORSEPANDbContext db) : Contr
         var handpan=target.HandpanId.HasValue?await db.Handpans.AsNoTracking().Include(x=>x.Scale).SingleAsync(x=>x.Id==target.HandpanId.Value,ct):null;
         var events=await db.ProductionEvents.AsNoTracking().Include(x=>x.User)
             .Where(x=>target.BowlIds.Contains(x.BowlId??Guid.Empty)||(target.HandpanId.HasValue&&x.HandpanId==target.HandpanId)||(target.AssemblyId.HasValue&&x.AssemblyId==target.AssemblyId))
-            .OrderBy(x=>x.EventDate).ToListAsync(ct);
+            .WithoutFineTuneRework(db.ProductionEvents).OrderBy(x=>x.EventDate).ToListAsync(ct);
         var codeByBowl=bowls.ToDictionary(x=>x.Id,x=>LegacyStockRecord.DisplayCode(x.ProductionCode));
         var anchor=handpan is null?bowls.First(x=>string.Equals(x.ProductionCode,requestedCode,StringComparison.OrdinalIgnoreCase)):null;
         var stage=handpan?.Stage??anchor!.Stage;var status=handpan?.Status??anchor!.Status;

@@ -2,6 +2,7 @@ using System.Data;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Reporting;
@@ -23,7 +24,7 @@ public static class PassportBackupSnapshot
         var bowls = await db.Bowls.AsNoTracking().Include(x => x.Scale).Include(x => x.Material).ToListAsync(ct);
         var handpans = await db.Handpans.AsNoTracking().Include(x => x.Scale).ToListAsync(ct);
         var assemblies = await db.HandpanAssemblies.AsNoTracking().ToListAsync(ct);
-        var events = await db.ProductionEvents.AsNoTracking().OrderBy(x => x.EventDate).ThenBy(x => x.Id)
+        var events = await db.ProductionEvents.AsNoTracking().WithoutFineTuneRework(db.ProductionEvents).OrderBy(x => x.EventDate).ThenBy(x => x.Id)
             .Select(x => new EventRow(x.Id, x.HandpanId, x.AssemblyId, x.BowlId, x.User.FullName, x.Action, x.Result, x.Duration, x.Description, x.EventDate))
             .ToListAsync(ct);
         var users = await db.Users.AsNoTracking().Select(x => new { x.Id, x.FullName }).ToDictionaryAsync(x => x.Id, x => x.FullName, ct);
@@ -37,12 +38,18 @@ public static class PassportBackupSnapshot
         var assemblyEvents = events.Where(x => x.AssemblyId.HasValue).ToLookup(x => x.AssemblyId!.Value);
         var used = new HashSet<Guid>();
         var records = new List<PassportRecord>();
-        IReadOnlyList<PassportOperation> Operations(IEnumerable<EventRow> source) => source.DistinctBy(x => x.Id)
-            .OrderBy(x => x.EventDate).ThenBy(x => x.Id).Select(x => new PassportOperation(x.Id, x.EventDate,
+        IReadOnlyList<PassportOperation> Operations(IEnumerable<EventRow> source, bool pastQc = false)
+        {
+            var rows = source.DistinctBy(x => x.Id).OrderBy(x => x.EventDate).ThenBy(x => x.Id).ToList();
+            var latestQc = rows.LastOrDefault(x => x.Action == ProductionAction.QualityCheck &&
+                (x.Result == EventResult.Completed || !pastQc && x.Result == EventResult.Rejected));
+            return rows.Where(x => x.Action != ProductionAction.QualityCheck || x.Id == latestQc?.Id)
+                .Select(x => new PassportOperation(x.Id, x.EventDate,
                 Action(x.Action), x.Actor, x.BowlId.HasValue && bowlMap.TryGetValue(x.BowlId.Value, out var b)
                     ? $"{(b.BowlType == BowlType.Top ? "کاسه رو" : "کاسه زیر")} {LegacyStockRecord.DisplayCode(b.ProductionCode)}" : "ساز / مونتاژ",
                 x.Result switch { EventResult.Completed => "انجام شد", EventResult.Failed => "ناموفق", EventResult.Rejected => "رد شد", EventResult.Skipped => "رد مرحله", _ => x.Result.ToString() },
                 x.Duration?.DisplayName() ?? "", Description(x.Description, users))).ToList();
+        }
         foreach (var h in handpans)
         {
             var a = assemblyMap[h.AssemblyId]; var top = bowlMap[a.TopBowlId]; var bottom = bowlMap[a.BottomBowlId];
@@ -53,7 +60,7 @@ public static class PassportBackupSnapshot
                 details += $" | فروش: {PassportBackupPdf.Date(h.SoldAt.Value)} | خریدار: {h.BuyerName ?? "—"} | تلفن: {h.BuyerPhoneNumber ?? "—"} | مبلغ: {h.SalePrice?.ToString("N2") ?? "—"} {(h.SaleCurrency==MoneyCurrency.Usd?"USD":"تومان")} | مقصد: {h.SaleDestination ?? "داخلی"}";
             if (h.WarrantyActivatedAt.HasValue) details += $" | فعال شدن ضمانت: {PassportBackupPdf.Date(h.WarrantyActivatedAt.Value)}";
             if (h.ExportWarehouseLocation.HasValue) details += $" | محل انبار صادراتی: {h.ExportWarehouseLocation}";
-            records.Add(new(h.SerialNumber, "ساز", h.Status == ProductionStatus.Rejected ? "ردشده" : Group(h.Stage), Stage(h.Stage), h.FormatScaleName(h.Scale?.Name ?? top.Scale?.Name), Design(bowlEvents[top.Id]), details, Operations(related), LegacyStockRecord.DisplayCode(bottom.ProductionCode), Design(bowlEvents[bottom.Id])));
+            records.Add(new(h.SerialNumber, "ساز", h.Status == ProductionStatus.Rejected ? "ردشده" : Group(h.Stage), Stage(h.Stage), h.FormatScaleName(h.Scale?.Name ?? top.Scale?.Name), Design(bowlEvents[top.Id]), details, Operations(related, h.Stage.IsPastQualityControl()), LegacyStockRecord.DisplayCode(bottom.ProductionCode), Design(bowlEvents[bottom.Id])));
         }
         foreach (var b in bowls.Where(x => !used.Contains(x.Id)))
         {

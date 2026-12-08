@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -30,6 +31,7 @@ public sealed class PayrollExclusionsController(TORSEPANDbContext db) : Controll
                 ((x.BowlId.HasValue && bowlIds.Contains(x.BowlId.Value)) ||
                  (assemblyId.HasValue && x.AssemblyId == assemblyId) ||
                  (handpanId.HasValue && x.HandpanId == handpanId)))
+            .WithoutFineTuneRework(db.ProductionEvents)
             .OrderBy(x => x.EventDate).Select(x => new { x.Id, x.Action, BowlCode = x.Bowl != null ? x.Bowl.ProductionCode : null, Performer = x.User.FullName, x.EventDate, x.IsPayrollExcluded }).ToListAsync(ct);
         var events = rows.Select(x => new { x.Id, Action = x.Action.ToString(), ActionTitle = Title(x.Action), x.BowlCode, x.Performer, x.EventDate, x.IsPayrollExcluded });
         return Ok(new { Code = handpan?.SerialNumber ?? bowl!.ProductionCode, Events = events });

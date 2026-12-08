@@ -4,6 +4,7 @@ using TORSEPAN.Application.Common.Results;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 
 namespace TORSEPAN.Application.Bowls.Dimpling;
 
@@ -61,9 +62,12 @@ public sealed class CompleteHandpanFinalTuneCommandHandler
             _unitOfWork.Bowls.Update(item);
         }
 
+        var history = await _unitOfWork.ProductionEvents.GetByHandpanIdAsync(handpan.Id);
+        var isRework = FineTuneRework.LatestQualityDecision(history)?.Result == EventResult.Rejected;
         await _unitOfWork.ProductionEvents.AddAsync(new ProductionEvent(
-            handpan.Id, assembly.Id, null, userId, ProductionAction.FineTune,
-            EventResult.Completed, request.Duration, "Final tune completed"));
+            handpan.Id, assembly.Id, null, userId,
+            isRework ? ProductionAction.FineTuneRework : ProductionAction.FineTune,
+            EventResult.Completed, request.Duration, isRework ? "Final tune rework completed" : "Final tune completed"));
 
         await _unitOfWork.SaveChangesAsync(cancellationToken);
         return Result<BowlDimpleDto>.Success(BowlDimpleMapper.Map(

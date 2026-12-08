@@ -2,6 +2,7 @@ using MediatR;
 using TORSEPAN.Application.Common.Results;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 
 namespace TORSEPAN.Application.Bowls.Dimpling;
 
@@ -99,8 +100,14 @@ public sealed class GetBowlForDimpleQueryHandler
         Guid? topBowlId = assembly?.TopBowlId ?? (bowl.BowlType == BowlType.Top ? bowl.Id : null);
         Guid? bottomBowlId = assembly?.BottomBowlId ?? (bowl.BowlType == BowlType.Bottom ? bowl.Id : null);
 
+        var legacyRework = FineTuneRework.LegacyIds(events);
+        var pastQc = handpanId.HasValue && ((ProductionStage)dto.Stage).IsPastQualityControl();
+        var latestQc = FineTuneRework.LatestQualityDecision(events, approvedOnly: pastQc);
+
         dto.History.AddRange(events
-            .Where(x => !x.Description.StartsWith("NOTE:") &&
+            .Where(x => x.Action != ProductionAction.FineTuneRework && !legacyRework.Contains(x.Id) &&
+                        (x.Action != ProductionAction.QualityCheck || x.Id == latestQc?.Id || latestQc is null && !pastQc) &&
+                        !x.Description.StartsWith("NOTE:") &&
                         ((x.BowlId.HasValue && relatedBowlIds.Contains(x.BowlId.Value)) ||
                          (handpanId.HasValue && x.HandpanId == handpanId)))
             .GroupBy(x => new { x.Id, x.Action, PackagingKind = x.Action == ProductionAction.Packaging ? (x.BowlId.HasValue ? 2 : 1) : 0, RegistrationBowlId = x.Action == ProductionAction.Created ? x.BowlId : null })

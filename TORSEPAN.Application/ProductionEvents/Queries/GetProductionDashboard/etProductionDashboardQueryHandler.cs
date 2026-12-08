@@ -2,6 +2,7 @@ using MediatR;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 using System.Globalization;
 
 namespace TORSEPAN.Application.ProductionEvents.Queries.GetProductionDashboard;
@@ -70,43 +71,30 @@ public sealed class GetProductionDashboardQueryHandler
             ? await _unitOfWork.ProductionEvents.GetLegacyStockHandpanIdsAsync(
                 warehouseEvents.Select(x => x.HandpanId!.Value).Distinct().ToArray(), cancellationToken)
             : [];
-        var tracked = new[] { ProductionAction.Dimple, ProductionAction.Shape, ProductionAction.Design, ProductionAction.Furnace, ProductionAction.Glue, ProductionAction.Tune, ProductionAction.FineTune, ProductionAction.QualityCheck, ProductionAction.Packaging };
+        var tracked = new[] { ProductionAction.Dimple, ProductionAction.Shape, ProductionAction.Design, ProductionAction.Furnace, ProductionAction.Glue, ProductionAction.Tune, ProductionAction.FineTune, ProductionAction.FineTuneRework, ProductionAction.QualityCheck, ProductionAction.Packaging };
         var bowlCodes = includeDaily ? bowls.ToDictionary(x => x.Id, x => x.ProductionCode) : [];
         var handpanCodes = includeDaily ? allHandpans.ToDictionary(x => x.Id, x => x.SerialNumber) : [];
         var selectedEndUtc = selectedStartUtc.AddDays(1);
         var dailyEvents = includeDaily
             ? events.Where(x => x.EventDate >= selectedStartUtc && x.EventDate < selectedEndUtc).ToList()
             : [];
-        var fineTunedInstruments = dailyEvents
+        var fineTunedInstruments = (includeMonthly ? events : dailyEvents)
             .Where(x => x.Action == ProductionAction.FineTune && x.HandpanId.HasValue)
             .Select(x => x.HandpanId!.Value).Distinct().ToArray();
-        var returnedFineTuneIds = new HashSet<Guid>();
-        if (fineTunedInstruments.Length > 0)
-        {
-            var history = await _unitOfWork.ProductionEvents.GetFineTuneHistoryAsync(
-                fineTunedInstruments, selectedEndUtc, cancellationToken);
-            var awaitingRetune = new HashSet<Guid>();
-            foreach (var entry in history.OrderBy(x => x.EventDate).ThenBy(x => x.Id))
-            {
-                if (LegacyStockRecord.IsHistorical(entry.Description) || entry.Description.StartsWith("NOTE:") ||
-                    entry.HandpanId is not Guid instrument)
-                    continue;
-
-                if (entry.Action == ProductionAction.QualityCheck && entry.Result == EventResult.Rejected)
-                    awaitingRetune.Add(instrument);
-                else if (entry.Result == EventResult.Completed && awaitingRetune.Remove(instrument) &&
-                         entry.Action == ProductionAction.FineTune && entry.EventDate >= selectedStartUtc)
-                    returnedFineTuneIds.Add(entry.Id);
-            }
-        }
+        var history = await _unitOfWork.ProductionEvents.GetFineTuneHistoryAsync(
+            fineTunedInstruments, includeMonthly && events.Count > 0 ? events.Max(e => e.EventDate).AddMilliseconds(1) : selectedEndUtc, cancellationToken);
+        var legacyRework = FineTuneRework.LegacyIds(history);
+        bool IsRework(TORSEPAN.Domain.Entities.ProductionEvent e) =>
+            e.Action == ProductionAction.FineTuneRework || legacyRework.Contains(e.Id);
 
         List<MonthlyUserOperationResponse> Summarize(IEnumerable<TORSEPAN.Domain.Entities.ProductionEvent> source, bool includeCodes = false) => source.Where(x => tracked.Contains(x.Action) &&
+                                        (includeCodes || !IsRework(x)) &&
                                         !x.Description.StartsWith("NOTE:") &&
                                         x.Description != "Released from glue room")
             .GroupBy(x => new
             {
-                x.UserId, x.User.UserName, x.User.FullName, x.User.DisplayOrder, x.Action,
-                ReturnedFineTune = includeCodes && returnedFineTuneIds.Contains(x.Id),
+                x.UserId, x.User.UserName, x.User.FullName, x.User.DisplayOrder,
+                Action = IsRework(x) ? ProductionAction.FineTuneRework : x.Action,
                 PackagingKind = x.Action == ProductionAction.Packaging
                     ? x.BowlId.HasValue ? 2 : 1
                     : 0,
@@ -118,7 +106,7 @@ public sealed class GetProductionDashboardQueryHandler
             .Select(x => new MonthlyUserOperationResponse
             {
                 UserName = string.IsNullOrWhiteSpace(x.Key.FullName) ? x.Key.UserName : x.Key.FullName,
-                Operation = x.Key.ReturnedFineTune ? "فاین تیون مجدد" :
+                Operation = x.Key.Action == ProductionAction.FineTuneRework ? FineTuneRework.Title :
                     OperationTitle(x.Key.Action, x.Key.PackagingKind) + BowlTypeSuffix(x.Key.BowlType),
                 Count = x.Key.Action == ProductionAction.Glue
                     ? x.Where(e => e.HandpanId.HasValue &&

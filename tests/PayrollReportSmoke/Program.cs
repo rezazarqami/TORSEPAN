@@ -7,6 +7,10 @@ using QuestPDF.Drawing;
 using QuestPDF.Infrastructure;
 using TORSEPAN.API.Controllers;
 using TORSEPAN.API.Reporting;
+using TORSEPAN.API.Services;
+using TORSEPAN.Application.Bowls.Dimpling;
+using TORSEPAN.Application.Common.Interfaces;
+using TORSEPAN.Infrastructure.Persistence.Repositories;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
 using TORSEPAN.Infrastructure.Persistence;
@@ -43,13 +47,64 @@ Handpan Add(string code, int? topNotes, int? bottomNotes, bool custom = false)
         new ProductionEvent(null, null, bottom.Id, user.Id, ProductionAction.Tune, EventResult.Completed, null, "test"));
     return handpan;
 }
-Add("TEST-92", 9, 2); Add("TEST-93", 9, 3, true); Add("TEST-102", 10, 2);
+var reworked = Add("TEST-92", 9, 2); Add("TEST-93", 9, 3, true); Add("TEST-102", 10, 2);
 Add("TEST-UNKNOWN", null, 2); Add("TEST-UNKNOWN-BOTTOM", 9, null);
 db.Add(new PayrollRate(ProductionAction.Tune, material.Id, BowlType.Top, null, false, false, 100));
+var repairer = new User("repairer", "اصلاح‌کننده");
+var qcUser = new User("quality", "کنترل کیفیت");
+db.AddRange(repairer, qcUser);
+var pair = db.HandpanAssemblies.Local.Single(x => x.Id == reworked.AssemblyId);
+var pairedBowls = db.Bowls.Local.Where(x => x.Id == pair.TopBowlId || x.Id == pair.BottomBowlId).ToArray();
+reworked.ChangeStage(ProductionStage.WaitingForQualityControl);
+foreach (var bowl in pairedBowls) bowl.ChangeStage(ProductionStage.WaitingForQualityControl);
+await db.SaveChangesAsync();
+var unit = new UnitOfWork(db, new UserRepository(db), null!, null!, null!, new HandpanRepository(db),
+    new HandpanAssemblyRepository(db), new BowlRepository(db), null!, new ScaleRepository(db), new ProductionEventRepository(db));
+var qc = new CompleteHandpanQualityControlCommandHandler(unit, new FixtureUser(qcUser.Id));
+var fineTune = new CompleteHandpanFinalTuneCommandHandler(unit, new FixtureUser(repairer.Id));
+var passport = new GetBowlForDimpleQueryHandler(unit);
+var code = reworked.SerialNumber;
+var bowlIds = pairedBowls.Select(b => b.Id).ToArray();
+Task<bool> BothBowlsAt(ProductionStage stage) => db.Bowls.AsNoTracking()
+    .Where(b => bowlIds.Contains(b.Id)).AllAsync(b => b.Stage == stage);
+db.ChangeTracker.Clear();
+
+Check((await qc.Handle(new(code, false, "OutOfTune", null), default)).IsSuccess &&
+    await BothBowlsAt(ProductionStage.WaitingForFinalTune), "QC rejection returns both bowls for rework");
+Check((await passport.Handle(new(code), default)).Value!.History.Any(x => x.Action == 8 && x.Details == "رد شده"),
+    "passport displays a pending QC rejection");
+
+db.Add(new ProductionEvent(reworked.Id, pair.Id, null, repairer.Id, ProductionAction.FineTune,
+    EventResult.Completed, null, "Final tune completed"));
+await db.SaveChangesAsync();
+db.ChangeTracker.Clear();
+Check((await fineTune.Handle(new(code, OperationDuration.Minutes10), default)).IsSuccess,
+    "correction returns the instrument to QC");
+db.ChangeTracker.Clear();
+Check((await fineTune.Handle(new(code, OperationDuration.Minutes10), default)).IsSuccess,
+    "retry succeeds without adding another record");
+var repairs = await db.ProductionEvents.Where(x => x.HandpanId == reworked.Id && x.Action == ProductionAction.FineTuneRework).ToListAsync();
+Check(repairs.Count == 1 && repairs[0].UserId == repairer.Id, "rework has a distinct event and records the correcting worker once");
+Check((await qc.Handle(new(code, true, null, null), default)).IsSuccess &&
+    await BothBowlsAt(ProductionStage.WaitingForPackaging), "QC approval advances both bowls to packaging");
+foreach (var bowlCode in pairedBowls.Select(x => x.ProductionCode))
+{
+    var history = (await passport.Handle(new(bowlCode), default)).Value!.History;
+    Check(history.Single(x => x.Action == 7).PerformedBy == user.FullName &&
+        history.Single(x => x.Action == 8) is { Details: "" } approval && approval.PerformedBy == qcUser.FullName &&
+        history.All(x => x.Action != 15 && x.Details != "رد شده"),
+        "approved passport shows the original fine tuner and only the approved QC from " + bowlCode);
+}
+await new SaleProfitService(db).UpdateAsync(reworked, 100000m, MoneyCurrency.Toman);
+await db.SaveChangesAsync();
+Check((await db.SaleProfitEntries.SingleAsync(x => x.HandpanId == reworked.Id &&
+    x.Action == ProductionAction.FineTune)).UserId == user.Id, "only the original fine tuner accrues the fine-tune profit share");
 await db.SaveChangesAsync(); db.ChangeTracker.Clear();
 var controller = new PayrollController(db, null!, null!, null!, null!);
 var result = (OkObjectResult)await controller.Get(DateTime.Today.AddDays(-1), DateTime.Today.AddDays(1));
 var c = (PayrollCalculation)result.Value!;
+Check(c.Lines.Where(x => x.Action == 7).Sum(x => x.Count) == 5 && c.Lines.All(x => x.UserId != repairer.Id),
+    "payroll counts only original fine tunes, including records from before the fix");
 Check(c.UnknownInstruments!.Select(x => x.Code).SequenceEqual(new[] { "TEST-UNKNOWN", "TEST-UNKNOWN-BOTTOM" }), "unknown notes return exact instrument and bowl codes");
 Check(c.Lines.All(x => !x.IsCustom), "legacy Custom operations use ordinary classification");
 Check(c.Lines.Where(x => x.Action == 6 && x.BowlType == 1).All(x => x.Rate == 100), "legacy Custom uses ordinary payroll rates");
@@ -80,3 +135,14 @@ var bytes = (byte[])typeof(PayrollController).GetMethod("BuildPdf", BindingFlags
 var output = Environment.GetEnvironmentVariable("PAYROLL_PDF_PREVIEW");
 if (output != null) { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!); await File.WriteAllBytesAsync(output, bytes); }
 Check(bytes.Length > 1000, "actual payroll PDF renders with unknown codes and grouped operations");
+
+
+sealed class FixtureUser(Guid id) : IUserContext
+{
+    public Guid? UserId => id;
+    public string? UserName => null;
+    public string? FullName => null;
+    public bool IsAuthenticated => true;
+    public IReadOnlyCollection<string> Roles => [];
+    public bool IsInRole(string role) => false;
+}

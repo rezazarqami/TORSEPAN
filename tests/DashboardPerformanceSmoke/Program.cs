@@ -57,7 +57,7 @@ Event(null,instruments[51],ProductionAction.FineTune,now,"Current fine tune",use
 Event(null,instruments[52],ProductionAction.QualityCheck,month.AddHours(-1),"QC denied",EventResult.Rejected,user:0);
 Event(null,instruments[52],ProductionAction.FineTune,now.AddMinutes(-2),"First repair",user:7);
 Event(null,instruments[52],ProductionAction.QualityCheck,now.AddMinutes(-1),"QC denied again",EventResult.Rejected,user:0);
-Event(null,instruments[52],ProductionAction.FineTune,now,"Second repair",user:7);
+Event(null,instruments[52],ProductionAction.FineTuneRework,now,"Second repair",user:7);
 Event(bowls[0],null,ProductionAction.Furnace,now,"Baked top",user:1);
 Event(bowls[1],null,ProductionAction.Furnace,now,"Baked bottom",user:2);
 
@@ -87,8 +87,8 @@ Check(returned.Count==2&&returned.Codes.SequenceEqual(Enumerable.Repeat(instrume
     "QC returns across months and repeated returns retain the actual fine tuner and codes");
 Check(returned.UserName==full.DailyUserOperations.Single(x=>x.Operation=="فاین تیون").UserName,
     "repair is assigned to the fine-tune performer");
-Check(full.MonthlyUserOperations.Where(x=>x.Operation=="فاین تیون").Sum(x=>x.Count)==3,
-    "daily classification leaves the monthly total unchanged");
+Check(full.MonthlyUserOperations.Where(x=>x.Operation=="فاین تیون").Sum(x=>x.Count)==1,
+    "rework remains in the daily calendar and cannot inflate monthly fine-tune totals");
 var json=JsonSerializer.Serialize(full);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_BASELINE") is {} baseline)await File.WriteAllTextAsync(baseline,json);
 if(Environment.GetEnvironmentVariable("TORSEPAN_DASHBOARD_COMPARE") is {} compare)Check(json==await File.ReadAllTextAsync(compare),"optimized full response exactly matches the original handler on the same fixture");
@@ -103,7 +103,7 @@ Check(JsonSerializer.Serialize(daily.DailyUserOperations)==JsonSerializer.Serial
 Check(daily.Queues.Count==0&&daily.MonthlyUserOperations.Count==0&&meter.Commands==4,"changing the calendar day adds one bounded QC history read without reloading queues or monthly summary");
 meter.Reset();var monthly=await handler.Handle(new(null,DashboardSection.Monthly),default);
 Check(JsonSerializer.Serialize(monthly.MonthlyUserOperations)==JsonSerializer.Serialize(full.MonthlyUserOperations),"lazy monthly tab exactly matches full report");
-Check(monthly.Queues.Count==0&&monthly.DailyUserOperations.Count==0&&meter.Commands==1,"monthly tab issues only its period query");
+Check(monthly.Queues.Count==0&&monthly.DailyUserOperations.Count==0&&meter.Commands==2,"monthly tab adds one bounded QC history query for old rework");
 var previousMonth=calendar.AddMonths(local,-1);
 var historical=await handler.Handle(new(previousMonth,DashboardSection.Daily),default);
 Check(historical.PersianYear==calendar.GetYear(previousMonth)&&historical.PersianMonth==calendar.GetMonth(previousMonth)

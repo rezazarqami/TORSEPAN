@@ -1,3 +1,6 @@
+using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
+
 namespace TORSEPAN.Panel.Models;
 
 public static class PassportTimeline
@@ -30,6 +33,15 @@ public static class PassportTimeline
             if (!history.Contains(action)) continue;
 
             var events = history[action];
+            if (action == (int)ProductionAction.QualityCheck)
+            {
+                var pastQc = paired && ((ProductionStage)bowl.Stage).IsPastQualityControl();
+                var latest = events.Where(item => !pastQc || string.IsNullOrWhiteSpace(item.Details))
+                    .MaxBy(item => item.PerformedAt);
+                if (latest is null) continue;
+                events = [latest];
+            }
+
             var parts = events.SelectMany(Expand).ToList();
             timeline.Add(new BowlStageHistoryDto
             {

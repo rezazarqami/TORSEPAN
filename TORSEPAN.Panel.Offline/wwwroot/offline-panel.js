@@ -22,14 +22,14 @@ function create(native,model,workspace,now=()=>new Date()){
    const instrument=['glue','release','finalTune','qc','packaging'].includes(op.action);rows.push({id:row.id,bowlId:instrument?null:b.id,handpanId:instrument?handpanId(c,b):null,userId:op.performerId,action:actionIds[op.action],result:op.action==='qc'&&op.approved===false?3:1,duration:op.duration,eventDate:op.occurredUtc,description:op.action==='note'?'NOTE:'+(op.isInstrumentNote?'INSTRUMENT:'+b.stage+':':'')+op.details:op.action==='release'?'Released from glue room':op.action==='glue'?'Glued with bowl '+op.pairCode:op.action==='design'?'DESIGN:'+op.designTypeId:op.action==='shape'?'Shape completed'+(op.stretchUserId||op.noteAreaUserId||op.editUserId?'|CONTRIB:'+[['Stretch',op.stretchUserId],['NoteArea',op.noteAreaUserId],['Edit',op.editUserId]].filter(x=>x[1]).map(x=>x.join('=')).join(';'):''):op.action==='tuneExport'?'Tune completed - export package':op.action==='exportPackaging'?'Export packaging completed':op.action==='packaging'?'PACKAGING_ITEMS:'+(op.materialIds||[]).map(id=>c.s.materials.find(m=>m.id===id)?.name||'').join('|')+(op.exportLocation?'|EXPORT_WAREHOUSE:'+op.exportLocation:''):model.names[op.action],local:true,code:b.code});}
   for(const row of c.state.operations||[])for(const edit of row.body.localEventUsers||[]){const e=rows.find(x=>x.id===(edit.action?edit.operationId+':'+edit.action:edit.operationId));if(e){e.userId=edit.userId;if(edit.eventDate)e.eventDate=edit.eventDate;}}
   for(const row of c.state.operations||[]){const op=row.body,d=op.workspaceData||{};if(op.workspaceModule==='shape'&&op.workspaceAction==='contributors'){const e=rows.find(x=>x.id===d.eventId);if(e){const values=shapeParts(e.description);for(const [key,id] of [['Stretch',d.stretchUserId],['NoteArea',d.noteAreaUserId],['Edit',d.editUserId]])if(id)values[key]=id;e.description=e.description.split('|CONTRIB:')[0]+'|CONTRIB:'+Object.entries(values).map(x=>x.join('=')).join(';');}}if(op.workspaceModule==='events'){for(const e of rows){if(op.workspaceAction==='excludeBatch'){const change=d.changes.find(x=>x.eventId===e.id);if(change)e.isPayrollExcluded=change.excluded;}else if(d.eventIds?.includes(e.id))e.isPayrollExcluded=d.excluded;}}}
-  const removed=new Set();for(const row of c.state.operations||[]){const op=row.body,d=op.workspaceData||{};if(op.workspaceModule==='designRegistrations')removed.add(d.id);if(op.workspaceModule==='production')for(const id of d.removedEventIds||[])removed.add(id);}return c.projectedEvents=rows.filter(x=>!removed.has(x.id));
+  const removed=new Set();for(const row of c.state.operations||[]){const op=row.body,d=op.workspaceData||{};if(op.workspaceModule==='designRegistrations')removed.add(d.id);if(op.workspaceModule==='production')for(const id of d.removedEventIds||[])removed.add(id);}return c.projectedEvents=model.classifyFineTuneRework(rows.filter(x=>!removed.has(x.id)));
  }
  function shapeParts(text){return Object.fromEntries((text?.split('|CONTRIB:')[1]||'').split(';').filter(x=>x.includes('=')).map(x=>x.split('=')));}
  function relatedEvents(c,b){if(!c.eventsByBowl){c.eventsByBowl=new Map();c.eventsByHandpan=new Map();for(const e of events(c)){for(const [map,id] of [[c.eventsByBowl,e.bowlId],[c.eventsByHandpan,e.handpanId]]){if(!id||id===empty)continue;if(!map.has(id))map.set(id,[]);map.get(id).push(e);}}c.bowlsByCode=new Map(c.b.map(x=>[x.code,x]));}const peer=c.bowlsByCode.get(b.pairCode),instrumentId=handpanId(c,b);return [...new Map([...(c.eventsByBowl.get(b.id)||[]),...(peer?c.eventsByBowl.get(peer.id)||[]:[]),...(instrumentId?c.eventsByHandpan.get(instrumentId)||[]:[])].map(e=>[e.id,e])).values()];}
  function passport(c,b){
   c.passportsById||=new Map();if(c.passportsById.has(b.id))return c.passportsById.get(b.id);
   const saved=c.s.passports?.records?.find(r=>r.code===(b.instrumentCode||b.code))||c.s.passports?.records?.find(r=>r.code===b.code),related=relatedEvents(c,b),top=b.type===1?b:c.b.find(x=>x.code===b.pairCode),bottom=b.type===2?b:c.b.find(x=>x.code===b.pairCode);
-  const unique=values=>[...new Set(values.filter(Boolean))],ordered=[...related].sort((a,b)=>a.eventDate.localeCompare(b.eventDate));
+  const unique=values=>[...new Set(values.filter(Boolean))],ordered=[...related].sort((a,b)=>Date.parse(a.eventDate)-Date.parse(b.eventDate)||a.id.localeCompare(b.id));
   const names=rows=>unique(rows.map(e=>user(c,e.userId))).join('، ');
   const contributions=rows=>unique(rows.flatMap(e=>Object.entries(shapeParts(e.description)).filter(([key,id])=>['Stretch','NoteArea','Edit'].includes(key)&&!!user(c,id)).map(([key,id])=>({Stretch:'کشش',NoteArea:'دورنوت',Edit:'اصلاح'})[key]+' توسط '+(user(c,id).split(' ')[0]||user(c,id))))).join('، ');
   const title=(action,kind)=>action===9?(kind===2?'بسته‌بندی صادراتی':'بسته‌بندی عادی'):({1:'ثبت اولیه',2:'دیمپل',3:'شیپ',4:'پخت',5:'چسب',6:'تیون',7:'فاین تیون',8:'کنترل کیفیت',10:'ورود به انبار',11:'برگشتی',12:'فروش',13:'دیزاین',14:'انتقال انبار'})[action]||'عملیات تولید';
@@ -37,13 +37,15 @@ function create(native,model,workspace,now=()=>new Date()){
   const notes=unique(ordered.filter(e=>e.bowlId===b.id&&normalNote(e)).map(e=>user(c,e.userId)+': '+e.description.slice(5)));
   const instrumentNotes=unique(ordered.filter(e=>e.description?.startsWith('NOTE:INSTRUMENT:')).map(e=>user(c,e.userId)+' — '+e.description.replace(/^NOTE:INSTRUMENT:[0-9]+:/,'')));
   const grouped=new Map();
-  for(const e of ordered.filter(e=>e.result===1&&!e.description?.startsWith('NOTE:')&&!e.description?.startsWith('MATERIAL_STOCK:')&&e.description!=='Released from glue room')){const kind=e.action===9?(e.bowlId?2:1):0,key=e.action+':'+kind;if(!grouped.has(key))grouped.set(key,{action:e.action,kind,rows:[]});grouped.get(key).rows.push(e);}
+  const pastQc=!!b.instrumentCode&&[16,17,18,20,22].includes(b.stage);
+  const latestQc=ordered.filter(e=>e.action===8&&(e.result===1||!pastQc&&e.result===3)&&!e.description?.startsWith('NOTE:')).at(-1);
+  for(const e of ordered.filter(e=>e.action===8?e===latestQc:e.action!==15&&e.result===1&&!e.description?.startsWith('NOTE:')&&!e.description?.startsWith('MATERIAL_STOCK:')&&e.description!=='Released from glue room')){const kind=e.action===9?(e.bowlId?2:1):0,key=e.action+':'+kind;if(!grouped.has(key))grouped.set(key,{action:e.action,kind,rows:[]});grouped.get(key).rows.push(e);}
   let history=[...grouped.values()].map(({action,kind,rows})=>{
    const bowlPerformers=[1,2,3,4,6,13].includes(action)?rows.map(e=>({
     label:title(action,0)+(e.bowlId&&e.bowlId===top?.id?' کاسه رو':e.bowlId&&e.bowlId===bottom?.id?' کاسه زیر':''),
     performedBy:names([e]),details:action===3?contributions([e]):'',performedAt:e.eventDate
    })):[];
-   return {action,actionTitle:title(action,kind),performedBy:names(rows),details:action===3?contributions(rows):'',performedAt:rows.at(-1).eventDate,bowlPerformers};
+   return {action,actionTitle:title(action,kind),performedBy:names(rows),details:action===8&&rows[0].result===3?'رد شده':action===3?contributions(rows):'',performedAt:rows.at(-1).eventDate,bowlPerformers};
   }).sort((a,b)=>a.performedAt.localeCompare(b.performedAt));
   // Legacy snapshots may lack structured events. Render export history only as safe stage labels.
   if(!Array.isArray(c.w.events)&&saved?.operations?.length)history=saved.operations.filter(h=>!h.description?.startsWith('MATERIAL_STOCK:')&&!h.description?.startsWith('NOTE:')&&h.description!=='Released from glue room').map(h=>({action:0,actionTitle:h.action||'عملیات تولید',performedBy:h.actor||'',details:'',performedAt:h.date,bowlPerformers:[]}));
@@ -68,7 +70,7 @@ function create(native,model,workspace,now=()=>new Date()){
   if(action==='packaging'){op.materialVersions={};for(const id of data.materialIds||[]){const m=model.materials(c.s,c.state.operations||[]).find(x=>x.id===id);if(!m||m.quantity<model.requiredQuantity(m.name))throw Error('موجودی اقلام بسته‌بندی کافی نیست.');op.materialVersions[id]=m.version;}}
   if(collect)return op;commit(op);return passport(context(),byCode(context(),b.code));
  }
- function editableEvents(c,b){return relatedEvents(c,b).filter(e=>!e.description?.startsWith('LEGACY_STOCK:IMPORT:')).map(e=>{const parts=e.id.split(':'),source=parts.length===2?parts[0]:null,action=source?Number(parts[1]):null;let id=e.id;if(source){const tail=(BigInt('0x'+source.slice(-12))+BigInt(action)).toString(16).padStart(12,'0').slice(-12);id=source.slice(0,24)+tail;}return {...e,id,sourceOperationId:source,sourceAction:action,actionTitle:({1:'ثبت اولیه',2:'دیمپل',3:'شیپ',4:'پخت',5:'چسب',6:'تیون',7:'فاین تیون',8:'کنترل کیفیت',9:'بسته‌بندی',13:'دیزاین'})[e.action]||'',userName:user(c,e.userId),relatedCode:c.b.find(x=>x.id===e.bowlId)?.code||b.code,duration:e.duration?e.duration*5+' دقیقه':''};});}
+ function editableEvents(c,b){return relatedEvents(c,b).filter(e=>e.action!==15&&!e.description?.startsWith('LEGACY_STOCK:IMPORT:')).map(e=>{const parts=e.id.split(':'),source=parts.length===2?parts[0]:null,action=source?Number(parts[1]):null;let id=e.id;if(source){const tail=(BigInt('0x'+source.slice(-12))+BigInt(action)).toString(16).padStart(12,'0').slice(-12);id=source.slice(0,24)+tail;}return {...e,id,sourceOperationId:source,sourceAction:action,actionTitle:({1:'ثبت اولیه',2:'دیمپل',3:'شیپ',4:'پخت',5:'چسب',6:'تیون',7:'فاین تیون',8:'کنترل کیفیت',9:'بسته‌بندی',13:'دیزاین'})[e.action]||'',userName:user(c,e.userId),relatedCode:c.b.find(x=>x.id===e.bowlId)?.code||b.code,duration:e.duration?e.duration*5+' دقیقه':''};});}
  function persian(d){const parts=new Intl.DateTimeFormat('en-u-ca-persian',{year:'numeric',month:'numeric',day:'numeric',timeZone:'Asia/Tehran'}).formatToParts(d);return Object.fromEntries(parts.filter(p=>['year','month','day'].includes(p.type)).map(p=>[p.type,Number(p.value)]));}
  function dashboard(c,q){
   const current=now(),today=persian(current),requested=new Date(q.get('date')||current);
@@ -78,25 +80,17 @@ function create(native,model,workspace,now=()=>new Date()){
   let days=1,last=new Date(first);while(true){last.setUTCDate(last.getUTCDate()+1);if(persian(last).month!==p.month)break;days++;}
   const history=events(c).filter(e=>!e.description?.startsWith('NOTE:'));
   const es=history.filter(e=>e.result===1);
-  const returnedFineTunes=new Set(),awaitingRetune=new Set();
-  const tuneHistory=history.filter(e=>e.handpanId&&!e.description?.startsWith('LEGACY_STOCK:')&&
-   (e.action===7&&e.result===1||e.action===8&&[1,3].includes(e.result)));
-  tuneHistory.sort((a,b)=>new Date(a.eventDate)-new Date(b.eventDate)||a.id.localeCompare(b.id));
-  for(const e of tuneHistory){
-   if(e.action===8&&e.result===3)awaitingRetune.add(e.handpanId);
-   else if(awaitingRetune.delete(e.handpanId)&&e.action===7)returnedFineTunes.add(e.id);
-  }
   const imported=new Set(es.filter(e=>e.action===1&&e.handpanId&&e.description?.startsWith('LEGACY_STOCK:IMPORT:')).map(e=>e.handpanId));
   const reportable=es.filter(e=>!e.description?.startsWith('LEGACY_STOCK:'));
   const opTitle=(action,kind=0)=>({2:'دیمپل',3:'شیپ',4:'پخت',5:'چسب',6:'تیون',7:'فاین تیون',8:'کنترل کیفیت',9:kind===2?'بسته‌بندی صادراتی':'بسته‌بندی عادی',13:'دیزاین'})[action]||'';
   const month=e=>{const a=persian(new Date(e.eventDate));return a.year===today.year&&a.month===today.month;};
   const group=(predicate,includeCodes=false)=>{
    const out=new Map();
-   for(const e of reportable.filter(e=>predicate(e)&&[2,3,4,5,6,7,8,9,13].includes(e.action)&&e.description!=='Released from glue room')){
+   for(const e of reportable.filter(e=>predicate(e)&&([2,3,4,5,6,7,8,9,13].includes(e.action)||includeCodes&&e.action===15)&&e.description!=='Released from glue room')){
     const bowl=c.b.find(b=>b.id===e.bowlId);
     const splitBySide=[2,3,6].includes(e.action)||includeCodes&&e.action===4;
     const side=splitBySide?bowl?.type:null,kind=e.action===9?(e.bowlId?2:1):0;
-    const returned=includeCodes&&returnedFineTunes.has(e.id);
+    const returned=e.action===15;
     const key=e.userId+':'+e.action+':'+side+':'+kind+':'+returned;
     if(!out.has(key))out.set(key,{userName:user(c,e.userId),operation:returned?'فاین تیون مجدد':opTitle(e.action,kind)+(side===1?' کاسه رو':side===2?' کاسه زیر':''),count:0,codes:[],displayOrder:c.w.users?.find(u=>u.id===e.userId)?.displayOrder||0,seen:new Set()});
     const row=out.get(key);if(e.action===5){if(!e.handpanId||!e.description?.startsWith('Glued with bowl')||row.seen.has(e.handpanId))continue;row.seen.add(e.handpanId);}row.count++;
@@ -105,7 +99,7 @@ function create(native,model,workspace,now=()=>new Date()){
       c.w.handpans?.find(h=>h.id===e.handpanId)?.serialNumber||
       c.b.find(b=>b.type===1&&b.instrumentCode&&handpanId(c,b)===e.handpanId)?.instrumentCode
      );
-     row.codes.push(e.action===5||e.action===7?instrument||'—':bowl?.code||instrument||'—');
+     row.codes.push(e.action===5||e.action===7||e.action===15?instrument||'—':bowl?.code||instrument||'—');
     }
    }
    return [...out.values()].filter(x=>x.count>0).map(({seen,...x})=>x).sort((a,b)=>a.displayOrder-b.displayOrder||a.userName.localeCompare(b.userName)||a.operation.localeCompare(b.operation));
@@ -124,7 +118,7 @@ function create(native,model,workspace,now=()=>new Date()){
  }
  function instruments(c,bowls=c.b){return bowls.filter(b=>b.type===1&&b.instrumentCode).map(b=>{const p=passport(c,b),h=c.w.handpans?.find(x=>x.id===p.handpanId)||{},details=c.w.handpanDetails?.find(x=>x.id===p.handpanId)||{},m=bowlDto(c,b),sale=(c.state.operations||[]).filter(x=>x.body.code===b.code&&x.body.action==='sell'||x.body.workspaceModule==='production'&&x.body.workspaceAction==='saleUpdate'&&x.body.workspaceData.code===b.code).at(-1),saleData=sale?(sale.body.action==='sell'?sale.body:sale.body.workspaceData):null,party=c.w.parties?.find(x=>x.id===saleData?.partyId);return {...h,...details,...(saleData?{buyerName:party?.name||saleData.buyerName,buyerPhoneNumber:party?.phone||saleData.buyerPhoneNumber,salePrice:saleData.price,priceCurrency:saleData.priceCurrency||1,netProfit:saleData.netProfit,profitCurrency:saleData.profitCurrency||1,saleDestination:saleData.destination,isExportSale:saleData.isExportSale,saleLeadSourceId:saleData.leadSourceId,salesReferrerId:saleData.referrerId,soldByUserId:c.s.ownerId,soldAt:saleData.soldAt||sale.body.occurredUtc}:{}),id:p.handpanId,handpanId:p.handpanId,serialNumber:b.instrumentCode,topBowlCode:b.code,bottomBowlCode:b.pairCode||'',materialName:m.materialName,scaleName:p.topNoteCount!=null&&p.bottomNoteCount!=null&&!/\(\d+\+\d+\)/.test(p.scaleName)?p.scaleName+' ('+p.topNoteCount+'+'+p.bottomNoteCount+')':p.scaleName,topNoteCount:p.topNoteCount,bottomNoteCount:p.bottomNoteCount,hasDesign:!!p.designName&&p.designName.trim()!=='ساده',designName:p.designName,bottomDesignName:p.bottomDesignName,noteCount:p.instrumentNoteCount??h.noteCount??(p.topNoteCount!=null?Number(p.topNoteCount)+Number(p.bottomNoteCount||0):null),orderCustomerName:p.orderCustomerName||h.orderCustomerName,exportWarehouseLocation:b.packagingExportLocation,stage:b.stage,status:p.status,createdAt:h.createdAt||p.history.find(x=>x.action===5)?.performedAt||c.s.capturedUtc,qualityWarehouseId:b.qualityWarehouseId||1,version:(c.s.warehouses||[]).find(x=>x.id===(b.qualityWarehouseId||1))?.version||empty,operations:p.history.map(x=>({action:x.action,operation:x.actionTitle,performedBy:x.performedBy,performedAt:x.performedAt})),notes:p.instrumentNotes,packagingItems:[],warehouseEntryDate:p.history.findLast?.(x=>x.action===9)?.performedAt||null};});}
  function orderDto(c,o){const info=code=>{const b=c.b.find(b=>b.code===code||b.instrumentCode===code);return {productionStage:b?.stageName||'',productionStatus:b?.isRejected?'ردشده':'',completedOperations:b?passport(c,b).history.map(h=>h.actionTitle):[]};};return {...o,scaleId:o.lines?.[0]?.scaleId||empty,scaleName:o.lines?.[0]?.scaleName||'',...info(o.instrumentCode),reminders:[],lines:(o.lines||[]).map(l=>({...l,instruments:(l.instruments||[]).map(i=>({...i,...info(i.code)}))}))};}
- function report(c,q){const from=q.get('from'),to=q.get('to'),es=events(c).filter(e=>(!from||e.eventDate.slice(0,10)>=from)&&(!to||e.eventDate.slice(0,10)<=to)&&(!q.get('userId')||e.userId===q.get('userId'))&&(!q.get('action')||e.action===Number(q.get('action'))));const items=es.map(e=>{const b=c.b.find(b=>b.id===e.bowlId);return {...e,eventDate:e.eventDate,userName:user(c,e.userId),fullName:user(c,e.userId),actionTitle:model.names[Object.keys(actionIds).find(a=>actionIds[a]===e.action)]||'',resultTitle:e.result===1?'انجام‌شده':'ردشده',durationMinutes:e.duration?e.duration*5:null,durationTitle:e.duration?e.duration*5+' دقیقه':'',productionCode:e.code||b?.code||instruments(c).find(h=>h.id===e.handpanId)?.serialNumber||''};});return {totalOperations:es.length,completedOperations:es.filter(e=>e.result===1).length,rejectedOrFailedOperations:es.filter(e=>e.result!==1).length,totalDurationMinutes:items.reduce((sum,e)=>sum+(e.durationMinutes||0),0),users:(c.w.users||[]).filter(u=>!u.isDeleted),userPerformance:(c.w.users||[]).map(u=>({userId:u.id,userName:u.userName,fullName:u.fullName,operationCount:es.filter(e=>e.userId===u.id).length,completedCount:es.filter(e=>e.userId===u.id&&e.result===1).length,durationMinutes:items.filter(e=>e.userId===u.id).reduce((n,e)=>n+(e.durationMinutes||0),0),timedOperations:[],untimedOperations:[]})),activities:items,trend:[],durationTrend:[]};}
+ function report(c,q){const from=q.get('from'),to=q.get('to'),es=events(c).filter(e=>(!from||e.eventDate.slice(0,10)>=from)&&(!to||e.eventDate.slice(0,10)<=to)&&(!q.get('userId')||e.userId===q.get('userId'))&&(!q.get('action')||e.action===Number(q.get('action'))));const items=es.map(e=>{const b=c.b.find(b=>b.id===e.bowlId);return {...e,eventDate:e.eventDate,userName:user(c,e.userId),fullName:user(c,e.userId),actionTitle:e.action===15?'فاین تیون مجدد':model.names[Object.keys(actionIds).find(a=>actionIds[a]===e.action)]||'',resultTitle:e.result===1?'انجام‌شده':'ردشده',durationMinutes:e.duration?e.duration*5:null,durationTitle:e.duration?e.duration*5+' دقیقه':'',productionCode:e.code||b?.code||instruments(c).find(h=>h.id===e.handpanId)?.serialNumber||''};});return {totalOperations:es.length,completedOperations:es.filter(e=>e.result===1).length,rejectedOrFailedOperations:es.filter(e=>e.result!==1).length,totalDurationMinutes:items.reduce((sum,e)=>sum+(e.durationMinutes||0),0),users:(c.w.users||[]).filter(u=>!u.isDeleted),userPerformance:(c.w.users||[]).map(u=>({userId:u.id,userName:u.userName,fullName:u.fullName,operationCount:es.filter(e=>e.userId===u.id).length,completedCount:es.filter(e=>e.userId===u.id&&e.result===1).length,durationMinutes:items.filter(e=>e.userId===u.id).reduce((n,e)=>n+(e.durationMinutes||0),0),timedOperations:[],untimedOperations:[]})),activities:items,trend:[],durationTrend:[]};}
  function workPlanDay(c,q,mine=false){
   if(!Array.isArray(c.w.workPlans))throw Error('برنامهٔ کاری هنوز دریافت نشده است؛ پس از به‌روزرسانی سرور، یک بار همگام‌سازی کنید.');
   const day=q.get('date')?.slice(0,10)||new Date(now().getTime()+12600000).toISOString().slice(0,10),stamp=Date.parse(day+'T00:00:00Z');
@@ -256,7 +250,23 @@ function create(native,model,workspace,now=()=>new Date()){
    const kind=productionMatch[1]==='bowls'?'bowl':'handpan',b=kind==='bowl'?c.b.find(x=>x.id===productionMatch[2]):c.b.find(x=>handpanId(c,x)===productionMatch[2]);if(!b)throw Error('کاسه یا ساز پیدا نشد.');if(kind==='bowl'&&b.instrumentCode&&productionMatch[3])throw Error('کاسه مونتاژشده را از صفحهٔ ساز بازگردانی کنید.');
    const affected=kind==='handpan'||method==='DELETE'&&b.instrumentCode?c.b.filter(x=>x.code===b.code||x.code===b.pairCode):[b],ids=new Set(affected.map(x=>x.id)),hId=handpanId(c,b),all=events(c),related=all.filter(e=>ids.has(e.bowlId)||hId&&e.handpanId===hId),deleting=method==='DELETE',restoreMaterials=[];let targetStage=null,removedEventIds=[],detach=false,resetScale=false;
    if(deleting){removedEventIds=related.map(e=>e.id);for(const bowl of affected)restoreMaterials.push({id:meta(c,bowl).materialId,topQuantity:bowl.type===1?1:0,bottomQuantity:bowl.type===2?1:0,quantity:0});}
-   else{targetStage=kind==='bowl'?({4:2,6:4,8:6,10:8,21:8,22:21,20:22})[b.stage]:({20:22,18:16,11:10,12:11,14:12,16:14})[b.stage];if(!targetStage)throw Error('این مرحله قابل بازگردانی نیست.');if(kind==='handpan'&&b.stage===20)targetStage=b.packagingExportLocation?22:18;detach=kind==='handpan'&&b.stage===11;resetScale=kind==='bowl'&&b.stage===4;const action=({4:2,6:3,8:4,10:6,21:6,22:9,20:12,18:9,11:5,14:7,16:8})[b.stage];let matches=related.filter(e=>b.stage===12?e.description==='Released from glue room':e.action===action&&!e.description?.startsWith('NOTE:'));if(kind==='bowl'||b.stage===18)matches=matches.sort((a,b)=>b.eventDate.localeCompare(a.eventDate)).slice(0,1);if(b.stage===18&&!matches.some(e=>e.description?.startsWith('PACKAGING_ITEMS:')))throw Error('رویداد بسته‌بندی برای بازگردانی موجودی پیدا نشد.');removedEventIds=matches.map(e=>e.id);}
+   else {
+    targetStage=kind==='bowl'?({4:2,6:4,8:6,10:8,21:8,22:21,20:22})[b.stage]:({20:22,18:16,11:10,12:11,14:12,16:14})[b.stage];
+    if(!targetStage)throw Error('این مرحله قابل بازگردانی نیست.');
+    if(kind==='handpan'&&b.stage===20)targetStage=b.packagingExportLocation?22:18;
+    detach=kind==='handpan'&&b.stage===11;
+    resetScale=kind==='bowl'&&b.stage===4;
+    const action=({4:2,6:3,8:4,10:6,21:6,22:9,20:12,18:9,11:5,14:7,16:8})[b.stage];
+    const latestQc=related.filter(e=>e.action===8&&[1,3].includes(e.result)&&!e.description?.startsWith('NOTE:'))
+     .sort((a,b)=>b.eventDate.localeCompare(a.eventDate)||b.id.localeCompare(a.id))[0];
+    let matches=related.filter(e=>b.stage===12?e.description==='Released from glue room':
+     (e.action===action||b.stage===14&&e.action===15)&&!e.description?.startsWith('NOTE:'));
+    if(kind==='handpan'&&b.stage===12&&latestQc?.result===3){targetStage=14;matches=[latestQc];}
+    if(kind==='handpan'&&b.stage===16)matches=latestQc?.result===1?[latestQc]:[];
+    if(kind==='bowl'||[12,14,18].includes(b.stage))matches=matches.sort((a,b)=>b.eventDate.localeCompare(a.eventDate)||b.id.localeCompare(a.id)).slice(0,1);
+    if(b.stage===18&&!matches.some(e=>e.description?.startsWith('PACKAGING_ITEMS:')))throw Error('رویداد بسته‌بندی برای بازگردانی موجودی پیدا نشد.');
+    removedEventIds=matches.map(e=>e.id);
+   }
    if(deleting||kind==='handpan'&&b.stage===18)for(const e of related.filter(e=>removedEventIds.includes(e.id)&&e.description?.startsWith('PACKAGING_ITEMS:')))for(const name of e.description.slice(16).split('|').filter(Boolean)){const m=c.s.materials.find(x=>x.name===name);if(m)restoreMaterials.push({id:m.id,quantity:1,topQuantity:0,bottomQuantity:0});}
    saveWorkspace(c,'production',deleting?'delete':'rollback',{code:b.code,kind,codes:affected.map(x=>x.code),bowlIds:[...ids],handpanId:hId,targetStage,detach,resetScale,restoreMaterials,removedEventIds});return null;
   }

@@ -1,3 +1,4 @@
+using TORSEPAN.Domain.Enums;
 using TORSEPAN.Panel.Models;
 var b=new DimpleBowlDto {HandpanCode="0773"};
 foreach(var (action,label,name) in new[]{(1,"ثبت کاسه رو","الف"),(1,"ثبت کاسه زیر","ب"),(2,"دیمپل کاسه رو","الف"),(2,"دیمپل کاسه زیر","ب"),(9,"بسته‌بندی عادی","پ"),(10,"ورود به انبار","پ"),(10,"ورود به انبار","پ"),(14,"انتقال انبار","ت"),(5,"خروج از اتاق چسب","پ")})
@@ -32,3 +33,17 @@ foreach (var action in new[] { 1, 4 })
         throw new Exception("Each bowl must keep its own timestamp");
 }
 Console.WriteLine("PASS production order and separate dates and times for both bowls");
+
+var approved = new DimpleBowlDto
+{
+    HandpanCode = "QC-123",
+    Stage = (int)ProductionStage.WaitingForPackaging
+};
+approved.History.Add(new() { Action = 8, PerformedBy = "ردکننده", Details = "رد شده", PerformedAt = earlier });
+if (PassportTimeline.Build(approved).Any(row => row.Action == 8))
+    throw new Exception("A stale rejection must not appear once packaging is pending");
+approved.History.Add(new() { Action = 8, PerformedBy = "تأییدکننده", PerformedAt = later });
+var currentQc = PassportTimeline.Build(approved).Single(row => row.Action == 8);
+if (currentQc.PerformedBy != "تأییدکننده" || currentQc.Details != "")
+    throw new Exception("Passport must display only the current QC decision");
+Console.WriteLine("PASS approved passport suppresses stale QC rejections");

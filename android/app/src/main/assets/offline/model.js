@@ -79,6 +79,21 @@
     return items;
   }
   function requiredQuantity(name){return name.trim().replace(/ي/g,'ی')==='مثلثی'?2:1;}
-  const api={project,materials,requiredQuantity,performers,scales,normalize,actions,names,labels};
+  function classifyFineTuneRework(events){
+    const pending=new Set();
+    const history=events.filter(e=>e.handpanId&&[7,8].includes(e.action)&&
+      !e.description?.startsWith('NOTE:')&&!e.description?.startsWith('LEGACY_STOCK:'))
+      .sort((a,b)=>Date.parse(a.eventDate)-Date.parse(b.eventDate)||a.action-b.action||b.result-a.result);
+    for(const e of history){
+      if(e.action===8){
+        if(e.result===3)pending.add(e.handpanId);
+        else if(e.result===1)pending.delete(e.handpanId);
+      }else if(e.result===1&&pending.has(e.handpanId)){
+        e.action=15;
+      }
+    }
+    return events;
+  }
+  const api={project,classifyFineTuneRework,materials,requiredQuantity,performers,scales,normalize,actions,names,labels};
   if(typeof module!=='undefined')module.exports=api; else root.OfflineModel=api;
 })(typeof window==='undefined'?globalThis:window);

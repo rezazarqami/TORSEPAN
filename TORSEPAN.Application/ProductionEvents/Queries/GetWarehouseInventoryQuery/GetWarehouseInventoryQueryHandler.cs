@@ -1,6 +1,7 @@
 using MediatR;
 using TORSEPAN.Application.Interfaces;
 using TORSEPAN.Domain.Enums;
+using TORSEPAN.Domain.Production;
 
 namespace TORSEPAN.Application.ProductionEvents.Queries.GetWarehouseInventory;
 
@@ -34,10 +35,14 @@ public sealed class GetWarehouseInventoryQueryHandler
 
         var result = handpans.Select(x =>
         {
-            var events = x.ProductionEvents
+            var history = x.ProductionEvents
                 .Concat(x.Assembly.ProductionEvents)
                 .Concat(x.Assembly.TopBowl.ProductionEvents)
                 .Concat(x.Assembly.BottomBowl.ProductionEvents)
+                .DistinctBy(e => e.Id).ToList();
+            var legacyRework = FineTuneRework.LegacyIds(history);
+            var events = history.Where(e => !legacyRework.Contains(e.Id) &&
+                    (e.Action != ProductionAction.QualityCheck || e.Result == EventResult.Completed))
                 .Where(e => e.Action is ProductionAction.Dimple
                     or ProductionAction.Shape
                     or ProductionAction.Tune
