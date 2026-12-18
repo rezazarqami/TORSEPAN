@@ -74,8 +74,10 @@ public sealed class MyActivityController(TORSEPANDbContext db, IConfiguration? c
     public async Task<IActionResult> Payroll([FromQuery]DateTime? from=null,[FromQuery]DateTime? to=null,CancellationToken ct=default)
     {
         var userId=Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        var enabled=await db.Users.AsNoTracking().Where(x=>x.Id==userId).Select(x=>x.ShowMyPayroll).FirstOrDefaultAsync(ct);
-        var canManageExpenses = await CanManageExpensesAsync(userId, ct);
+        var account = await db.Users.AsNoTracking().Where(x => x.Id == userId)
+            .Select(x => new { x.ShowMyPayroll, x.FullName }).FirstOrDefaultAsync(ct);
+        var enabled = account is { ShowMyPayroll: true } && !PayrollEligibility.IsWorkshopManager(account.FullName);
+        var canManageExpenses = await CanManageExpensesAsync(db, configuration, User, userId, ct);
         if (!enabled && !canManageExpenses) return Ok(new { Enabled = false, Total = 0m, Lines = Array.Empty<object>() });
         var today=DateTime.UtcNow.AddHours(3.5).Date;var calendar=new PersianCalendar();
         var start=(from??calendar.ToDateTime(calendar.GetYear(today),calendar.GetMonth(today),1,0,0,0,0)).Date;var end=(to??today).Date;
@@ -141,7 +143,7 @@ public sealed class MyActivityController(TORSEPANDbContext db, IConfiguration? c
     {
         if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
             return Unauthorized();
-        if (!await CanManageExpensesAsync(userId, ct)) return Forbid();
+        if (!await CanManageExpensesAsync(db, configuration, User, userId, ct)) return Forbid();
 
         var title = request.Title.Trim();
         var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3.5));
@@ -160,9 +162,9 @@ public sealed class MyActivityController(TORSEPANDbContext db, IConfiguration? c
         return NoContent();
     }
 
-    private async Task<bool> CanManageExpensesAsync(Guid userId, CancellationToken ct)
+    internal static async Task<bool> CanManageExpensesAsync(TORSEPANDbContext db, IConfiguration? configuration, ClaimsPrincipal principal, Guid userId, CancellationToken ct)
     {
-        if (!User.IsInRole("Administrator")) return false;
+        if (!principal.IsInRole("Administrator")) return false;
         var administrators = db.Users.AsNoTracking().Where(x => x.UserRoles.Any(role => role.Role.Name == "Administrator"));
         var configuredOwner = configuration?["PersonalExpenses:OwnerUserId"];
         if (!string.IsNullOrWhiteSpace(configuredOwner))

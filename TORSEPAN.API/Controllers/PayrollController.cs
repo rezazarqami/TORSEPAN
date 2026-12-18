@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Authorization;
@@ -46,13 +47,32 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
     }
 
     [HttpGet("report.pdf")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Pdf([FromQuery] DateTime? from,[FromQuery] DateTime? to,[FromQuery] bool readyForQc=false,[FromQuery] bool readyForPackaging=false,[FromQuery] bool enteredWarehouse=false,[FromQuery] bool readyForExportPackaging=false,[FromQuery] bool exportWarehouse=false,CancellationToken ct=default)
-    { var c=await CalculateAsync(from,to,readyForQc,readyForPackaging,enteredWarehouse,readyForExportPackaging,exportWarehouse,ct);var charts=await reports.BuildProductionForPayrollAsync(c.From,c.To,ct);return File(BuildPdf(c,charts),"application/pdf",$"torsepan-payroll-{c.From:yyyyMMdd}-{c.To:yyyyMMdd}.pdf"); }
+    {
+        var c = await CalculateAsync(from, to, readyForQc, readyForPackaging, enteredWarehouse,
+            readyForExportPackaging, exportWarehouse, ct, includeNonPayable: true);
+        List<PersonalExpense> expenses = [];
+        Guid? expenseOwnerId = null;
+        if (Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) &&
+            await MyActivityController.CanManageExpensesAsync(db, configuration, User, userId, ct))
+        {
+            expenseOwnerId = userId;
+            var start = DateOnly.FromDateTime(c.From);
+            var end = DateOnly.FromDateTime(c.To);
+            expenses = await db.PersonalExpenses.AsNoTracking()
+                .Where(x => x.UserId == userId && x.ExpenseDate >= start && x.ExpenseDate <= end)
+                .OrderBy(x => x.ExpenseDate).ThenBy(x => x.Id).ToListAsync(ct);
+        }
+        var charts = await reports.BuildProductionForPayrollAsync(c.From, c.To, ct);
+        return File(BuildPdf(c, charts, expenseOwnerId, expenses), "application/pdf",
+            $"torsepan-payroll-{c.From:yyyyMMdd}-{c.To:yyyyMMdd}.pdf");
+    }
 
     [HttpPost("report/telegram")]
     public async Task<IActionResult> SendPdf(PayrollPaymentRequest r,CancellationToken ct)
     {
-        var c=await CalculateAsync(r.From,r.To,r.ReadyForQc,r.ReadyForPackaging,r.EnteredWarehouse,r.ReadyForExportPackaging,r.ExportWarehouse,ct);
+        var c=await CalculateAsync(r.From,r.To,r.ReadyForQc,r.ReadyForPackaging,r.EnteredWarehouse,r.ReadyForExportPackaging,r.ExportWarehouse,ct, includeNonPayable: true);
         var charts = await reports.BuildProductionForPayrollAsync(c.From,c.To,ct);
         return await SendPdfToTelegramAsync(BuildPdf(c,charts), $"torsepan-payroll-{c.From:yyyyMMdd}-{c.To:yyyyMMdd}.pdf", ct);
     }
@@ -207,7 +227,7 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
 
     private async Task<PayrollCalculation> CalculateAsync(DateTime? from, DateTime? to,
         bool readyForQc, bool readyForPackaging, bool enteredWarehouse,
-        bool readyForExportPackaging, bool exportWarehouse, CancellationToken ct)
+        bool readyForExportPackaging, bool exportWarehouse, CancellationToken ct, bool includeNonPayable = false)
     {
         var now = DateTime.UtcNow.AddHours(3.5);
         var pc = new PersianCalendar();
@@ -360,7 +380,8 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             .OrderBy(x => x.Code).ToList();
 
         var users = await db.Users.AsNoTracking().OrderBy(x => x.DisplayOrder).ThenBy(x => x.FullName).Select(x => new PayrollUser(x.Id, x.FullName, x.DisplayOrder)).ToListAsync(ct);
-        return new PayrollCalculation(start, end.AddDays(-1), lines, users,
+        return new PayrollCalculation(start, end.AddDays(-1),
+            includeNonPayable ? lines : lines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName)).ToList(), users,
             rates.Select(r => new PayrollRateDto(r.Id, (int)r.Action, Title(r.Action), r.MaterialId, r.Material?.Name ?? "همه متریال‌ها", r.BowlType.HasValue ? (int)r.BowlType : null, r.ScaleId, r.Scale?.Name ?? "", r.IsExport, r.IsCustom, r.Amount)).ToList(),
             handpanIds, handpanCodes, readyForQc, readyForPackaging, enteredWarehouse,
             readyForExportPackaging, exportWarehouse, unknownInstruments);
@@ -369,7 +390,8 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
     private static List<T> Deserialize<T>(string json) { try { return JsonSerializer.Deserialize<List<T>>(json) ?? []; } catch { return []; } }
     private static Guid? ParseDesignTypeId(string? value)
     { if(string.IsNullOrWhiteSpace(value)||!value.StartsWith("DESIGN:"))return null;var parts=value.Split(':');return parts.Length>1&&Guid.TryParse(parts[1],out var id)?id:null; }
-    private static byte[] BuildPdf(PayrollCalculation c, ProductionAnalytics charts)
+    private static byte[] BuildPdf(PayrollCalculation c, ProductionAnalytics charts,
+        Guid? expenseOwnerId = null, IReadOnlyList<PersonalExpense>? expenses = null)
     {
         string Bowl(int? type) => type == 1 ? "کاسه رو" : type == 2 ? "کاسه زیر" : "";
         string Desc(PayrollLine x) => string.Join(" - ", new[] { x.ActionTitle, x.MaterialName, Bowl(x.BowlType), PdfScaleTitle(x.ScaleName) }
@@ -378,7 +400,8 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
         var scales = reportLines.Where(x => !x.IsExport && x.Action == 7 && !string.IsNullOrWhiteSpace(x.ScaleName))
             .GroupBy(x => x.ScaleName).OrderBy(x => x.Key)
             .Select(x => new { x.Key, Count = x.Sum(y => y.Count), Codes = x.SelectMany(y => y.UnknownCodes ?? []).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(code => code).ToList() }).ToList();
-        var appliedRates = c.Lines.Select(x => x with { ScaleName = x.Action is 2 or 3 or 6 or 7 ? PayrollReportGrouping.NormalizeTitle(x.ScaleName) : x.ScaleName })
+        var payable = reportLines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName)).ToList();
+        var appliedRates = c.Lines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName)).Select(x => x with { ScaleName = x.Action is 2 or 3 or 6 or 7 ? PayrollReportGrouping.NormalizeTitle(x.ScaleName) : x.ScaleName })
             .OrderBy(x => x.IsExport).ThenBy(x => ActionOrder(x.Action)).ThenBy(x => x.BowlType)
             .ThenBy(x => x.MaterialName).ThenBy(x => x.ScaleName)
             .GroupBy(x => new { Description = Desc(x), x.IsExport, x.Rate })
@@ -397,68 +420,37 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             });
             page.Content().PaddingTop(6).Column(col =>
             {
-                var groups = reportLines.GroupBy(x => new { x.UserId, x.UserName, x.DisplayOrder })
-                    .OrderBy(x => x.Key.DisplayOrder).ThenBy(x => x.Key.UserName);
-                foreach (var group in groups)
+                var groups = payable.GroupBy(x => x.UserId).ToDictionary(x => x.Key, x => x.ToList());
+                if (expenseOwnerId is Guid ownerId && expenses is { Count: > 0 })
+                    groups.TryAdd(ownerId, []);
+                var members = groups.Select(group =>
                 {
-                    var sections = new[]
+                    var first = group.Value.FirstOrDefault();
+                    var user = c.Users.FirstOrDefault(x => x.Id == group.Key);
+                    return (Id: group.Key, Name: first?.UserName ?? user?.FullName ?? "",
+                        Order: first?.DisplayOrder ?? user?.DisplayOrder ?? int.MaxValue, Lines: group.Value);
+                }).OrderBy(x => x.Order).ThenBy(x => x.Name).ToList();
+
+                if (members.Count > 0)
+                {
+                    col.Item().PaddingBottom(7).AlignRight().ContentFromRightToLeft()
+                        .Text("دستمزد اعضا").FontSize(12).Bold().FontColor(Colors.Green.Darken3);
+                    foreach (var pair in members.Chunk(2))
                     {
-                        (Title: "عملیات عادی", Lines: group.Where(x => !x.IsExport)),
-                        (Title: "عملیات صادراتی", Lines: group.Where(x => x.IsExport))
-                    };
-                    col.Item().PaddingBottom(5).Border(1).BorderColor(Colors.Green.Lighten2)
-                        .Background(Colors.White).Column(card =>
+                        col.Item().PaddingBottom(7).ContentFromRightToLeft().Row(row =>
                         {
-                            card.Item().Background(Colors.Green.Darken3).PaddingVertical(5).PaddingHorizontal(8)
-                                .ContentFromRightToLeft().Row(header =>
+                            row.Spacing(8);
+                            foreach (var member in pair)
                             {
-                                header.RelativeItem().AlignRight().Text(group.Key.UserName)
-                                    .FontColor(Colors.White).FontSize(10).Bold();
-                                header.RelativeItem().AlignLeft().Text($"جمع دستمزد: {group.Sum(x => x.Total):N0}")
-                                    .FontColor(Colors.White).FontSize(9).Bold();
-                            });
-                            foreach (var section in sections)
-                            {
-                                var lines = section.Lines.OrderBy(x => ActionOrder(x.Action)).ThenBy(x => x.BowlType)
-                                    .ThenBy(x => x.MaterialName).ThenBy(x => x.ScaleName).ToList();
-                                if (lines.Count == 0) continue;
-                                card.Item().PaddingTop(4).PaddingHorizontal(8).AlignRight().ContentFromRightToLeft()
-                                    .Text(section.Title).FontSize(9).Bold().FontColor(Colors.Green.Darken3);
-                                foreach (var operation in lines.GroupBy(x => new { x.Action, x.BowlType }))
-                                {
-                                    card.Item().PaddingTop(4).PaddingHorizontal(8).AlignRight().ContentFromRightToLeft()
-                                        .Text($"{operation.First().ActionTitle} {Bowl(operation.Key.BowlType)}").Bold();
-                                    foreach (var chunk in operation.Chunk(2))
-                                    {
-                                        card.Item().PaddingHorizontal(4).PaddingTop(3).ContentFromRightToLeft().Row(row =>
-                                        {
-                                            foreach (var line in chunk)
-                                            {
-                                                row.RelativeItem().PaddingHorizontal(2).Border(1).BorderColor(Colors.Grey.Lighten2)
-                                                    .Background(Colors.Grey.Lighten5).Padding(5).Column(detail =>
-                                                {
-                                                    detail.Item().AlignRight().ContentFromRightToLeft().Text(Desc(line))
-                                                        .FontSize(9).Bold().FontColor(Colors.Grey.Darken3);
-                                                    if (line.UnknownCodes is { Count: > 0 })
-                                                        detail.Item().PaddingTop(2).AlignRight().ContentFromRightToLeft()
-                                                            .Text("کد ساز/کاسه: " + string.Join("، ", line.UnknownCodes.Select(code => $"\u200E{code}\u200E")))
-                                                            .FontSize(7).FontColor(Colors.Grey.Darken2);
-                                                    detail.Item().PaddingTop(2).ContentFromRightToLeft().Row(values =>
-                                                    {
-                                                        values.RelativeItem().AlignRight().Text($"تعداد: {line.Count:N0}").FontSize(8);
-                                                        values.RelativeItem().AlignLeft().Text($"مبلغ: {line.Total:N0}")
-                                                            .FontSize(8).FontColor(Colors.Green.Darken3).Bold();
-                                                    });
-                                                });
-                                            }
-                                            for (var i = chunk.Length; i < 2; i++)
-                                                row.RelativeItem();
-                                        });
-                                    }
-                                }
+                                var memberExpenses = member.Id == expenseOwnerId ? expenses ?? [] : [];
+                                row.RelativeItem().Border(0.7f).BorderColor(Colors.Green.Lighten2)
+                                    .Element(card => PayrollMemberTable(card, member.Name, member.Lines, memberExpenses, Desc));
                             }
-                            card.Item().Height(2);
+                            if (pair.Length == 1) row.RelativeItem();
                         });
+                    }
+                    if (scales.Count > 0 || c.UnknownInstruments is { Count: > 0 } || c.HandpanCodes.Count > 0 || appliedRates.Count > 0)
+                        col.Item().PageBreak();
                 }
 
                 if (scales.Count > 0)
@@ -537,6 +529,54 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             });
         })).GeneratePdf();
     }
+    private static void PayrollMemberTable(IContainer container, string name, IReadOnlyList<PayrollLine> lines,
+        IReadOnlyList<PersonalExpense> expenses, Func<PayrollLine, string> describe)
+    {
+        container.ContentFromRightToLeft().Table(table =>
+        {
+            table.ColumnsDefinition(columns =>
+            {
+                columns.RelativeColumn(55);
+                columns.RelativeColumn(13);
+                columns.RelativeColumn(32);
+            });
+            table.Header(header =>
+            {
+                header.Cell().ColumnSpan(3).Background(Colors.Green.Darken3).PaddingVertical(4).PaddingHorizontal(6)
+                    .Text(name).FontSize(9).Bold().FontColor(Colors.White);
+                header.Cell().Element(Cell).Text("عملیات").FontSize(7).Bold();
+                header.Cell().Element(Cell).AlignCenter().Text("تعداد").FontSize(7).Bold();
+                header.Cell().Element(Cell).AlignLeft().Text("مبلغ (تومان)").FontSize(7).Bold();
+            });
+
+            void Item(string title, string count, decimal amount, IReadOnlyList<string>? codes = null)
+            {
+                table.Cell().Element(Cell).Column(description =>
+                {
+                    description.Item().Text(title).FontSize(7.5f);
+                    if (codes is { Count: > 0 })
+                        description.Item().Text("کد: " + string.Join("، ", codes.Select(code => $"\u200E{code}\u200E")))
+                            .FontSize(6.5f).FontColor(Colors.Grey.Darken2);
+                });
+                table.Cell().Element(Cell).AlignCenter().Text(count).FontSize(7.5f);
+                table.Cell().Element(Cell).AlignLeft().ContentFromLeftToRight().Text(amount.ToString("N0")).FontSize(7.5f);
+            }
+
+            foreach (var line in lines)
+                Item((line.IsExport ? "صادراتی — " : "") + describe(line), line.Count.ToString("N0"), line.Total, line.UnknownCodes);
+            foreach (var expense in expenses)
+                Item(expense.Title, "—", -expense.AmountToman);
+
+            table.Cell().ColumnSpan(2).Background(Colors.Green.Lighten4).Element(Cell)
+                .Text(expenses.Count > 0 ? "مانده پس از هزینه‌ها" : "جمع دستمزد").FontSize(8).Bold();
+            table.Cell().Background(Colors.Green.Lighten4).Element(Cell).AlignLeft().ContentFromLeftToRight()
+                .Text((lines.Sum(x => x.Total) - expenses.Sum(x => x.AmountToman)).ToString("N0")).FontSize(8).Bold();
+        });
+
+        static IContainer Cell(IContainer cell) => cell.BorderBottom(0.5f).BorderColor(Colors.Green.Lighten3)
+            .PaddingHorizontal(4).PaddingVertical(2);
+    }
+
     private static string PdfScaleTitle(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "";

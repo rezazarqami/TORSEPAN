@@ -30,6 +30,10 @@ const qcPayroll = workspace.payroll(qcSections,payrollSnapshot,[],{from:'2026-10
 assert.equal(qcPayroll.lines.find(line=>line.action===8).count,1);
 assert.equal(qcPayroll.total,350);
 console.log('PASS offline payroll pays approved QC and excludes rejected QC');
+qcSections.users[0].fullName = 'آبتین ترسه';
+assert.equal(workspace.payroll(qcSections,payrollSnapshot,[],{from:'2026-10-12',to:'2026-10-12'}).total,0);
+console.log('PASS offline payroll excludes the workshop manager');
+
 let quality=JSON.parse(JSON.stringify(snapshot));quality.bowls[0].stage=14;quality.bowls[0].pairCode='196';quality.bowls[0].instrumentCode='855';quality.bowls[1].pairCode='855';quality.bowls[1].instrumentCode='855';
 let tierRows=[row('855','qc',{qualityWarehouseId:3})];let tierView=model.project(quality,tierRows);assert.equal(tierView[0].qualityWarehouseId,3);assert.equal(tierView[1].qualityWarehouseId,3);tierRows.push(row('855','packaging'),row('196','warehouseTransfer',{qualityWarehouseId:2}));tierView=model.project(quality,tierRows);assert.equal(tierView[0].stage,18);assert.equal(tierView[1].qualityWarehouseId,2);assert.equal(quality.bowls[0].stage,14);console.log('PASS QC tier, paired instrument transfer and stock-stage preservation');
 

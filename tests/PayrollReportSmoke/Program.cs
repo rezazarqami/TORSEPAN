@@ -100,12 +100,17 @@ await db.SaveChangesAsync();
 Check((await db.SaleProfitEntries.SingleAsync(x => x.HandpanId == reworked.Id &&
     x.Action == ProductionAction.FineTune)).UserId == user.Id, "only the original fine tuner accrues the fine-tune profit share");
 await db.SaveChangesAsync(); db.ChangeTracker.Clear();
+var manager = new User("workshop-manager", "آبتین ترسه");
+db.AddRange(manager, new ProductionEvent(reworked.Id, pair.Id, null, manager.Id,
+    ProductionAction.QualityCheck, EventResult.Completed, null, "test"));
+await db.SaveChangesAsync();
 var controller = new PayrollController(db, null!, null!, null!, null!);
 Check(await controller.SaveRate(new(null, 8, material.Id, 1, scale.Id, false, false, 250_000m), default) is NoContentResult,
     "quality control rate saves through the normal payroll endpoint");
 
 var result = (OkObjectResult)await controller.Get(DateTime.Today.AddDays(-1), DateTime.Today.AddDays(1));
 var c = (PayrollCalculation)result.Value!;
+Check(c.Lines.All(x => x.UserId != manager.Id), "workshop manager has no payable operations");
 Check(c.Rates.Single(x => x.Action == 8) is { MaterialId: null, BowlType: null, ScaleId: null } &&
     c.Lines.Single(x => x.Action == 8) is { Count: 1, Total: 250_000m } qcLine && qcLine.UserId == qcUser.Id,
     "only approved quality control pays the configured per-instrument rate to its performer");
@@ -138,10 +143,40 @@ Check(PayrollReportGrouping.Merge([legacyLine!]).Single().Count == 9, "old payme
 QuestPDF.Settings.License = LicenseType.Community;
 using (var font = typeof(PayrollController).Assembly.GetManifestResourceStream("TORSEPAN.API.Assets.Vazirmatn-Regular.ttf")!) FontManager.RegisterFont(font);
 var charts = new ProductionAnalytics(c.From,c.To,0,0,0,0,0,0,0,0,[],[],[],0,0,0,0,[],[],[]);
-var bytes = (byte[])typeof(PayrollController).GetMethod("BuildPdf", BindingFlags.NonPublic | BindingFlags.Static)!.Invoke(null, [c with { Lines = c.Lines.Concat(originals).ToList() }, charts])!;
-var output = Environment.GetEnvironmentVariable("PAYROLL_PDF_PREVIEW");
-if (output != null) { Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!); await File.WriteAllBytesAsync(output, bytes); }
+var buildPdf = typeof(PayrollController).GetMethod("BuildPdf", BindingFlags.NonPublic | BindingFlags.Static)!;
+var bytes = (byte[])buildPdf.Invoke(null, [c with { Lines = c.Lines.Concat(originals).ToList() }, charts, null, null])!;
 Check(bytes.Length > 1000, "actual payroll PDF renders with unknown codes and grouped operations");
+
+var output = Environment.GetEnvironmentVariable("PAYROLL_PDF_PREVIEW");
+if (output is not null)
+{
+    var sampleNames = new[] { "رضا ضرغامی", "علی شاطریان", "فؤاد احمدفیض", "محمدرضا رنجبر", "امیر احمدی", "مهدی محمدی", "سعید رضایی", "حسین کریمی", "آبتین ترسه" };
+    var people = sampleNames.Select((name, i) => new PayrollUser(Guid.NewGuid(), name, i)).ToList();
+    var lines = people.SelectMany(person => Enumerable.Range(0, 4 + person.DisplayOrder % 3).Select(i =>
+    {
+        var action = person.DisplayOrder == 0 ? (i < 2 ? 6 : 7) : new[] { 2, 3, 5, 6, 7, 8 }[i];
+        var label = action switch { 2 => "دیمپل", 3 => "شیپ", 5 => "چسب", 6 => "تیون", 7 => "فاین تیون", _ => "کنترل کیفیت" };
+        var notes = action is 2 or 3 or 6 or 7 ? $"D Kurd — {9 + i} نوت" : "";
+        var bowl = action is 2 or 3 or 6 ? (int?)(i % 2 + 1) : null;
+        var count = 5 + i + person.DisplayOrder % 3;
+        var rate = 300_000m + 125_000m * i;
+        return new PayrollLine(person.Id, person.FullName, person.DisplayOrder, action, label, null,
+            i == 1 ? "Stainless Steel" : "", bowl, null, notes, count, rate, count * rate, i == 5);
+    })).ToList();
+    var sample = c with { From = new(2026, 11, 22), To = new(2026, 12, 18), Users = people,
+        Lines = lines, UnknownInstruments = [], HandpanCodes = ["TP-101", "TP-102", "TP-103", "TP-104"] };
+    var expenses = new List<PersonalExpense>
+    {
+        new(Guid.NewGuid(), people[0].Id, "هزینه سرور", 580_000m, new(2026, 12, 10)),
+        new(Guid.NewGuid(), people[0].Id, "هزینه جعبه و بسته‌بندی", 610_000m, new(2026, 12, 11))
+    };
+    var sampleCharts = new ProductionAnalytics(sample.From, sample.To, 52, 22, 74, 58, 16, 74, 67, 7,
+        [new("آبان", 67, 67), new("آذر", 74, 67)], [], [], 28, 28, 24, 4,
+        [new("آبان", 24, 24), new("آذر", 28, 24)], [], []);
+    Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);
+    await File.WriteAllBytesAsync(output, (byte[])buildPdf.Invoke(null, [sample, sampleCharts, people[0].Id, expenses])!);
+}
+
 
 
 sealed class FixtureUser(Guid id) : IUserContext
