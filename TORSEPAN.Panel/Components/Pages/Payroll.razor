@@ -18,7 +18,7 @@
 
 <nav class="payroll-sections" aria-label="بخش‌های دستمزد تولید">
     <button class="@SectionClass(0)" @onclick="() => _activeSection = 0"><span class="section-icon">◫</span><span><strong>محاسبه دستمزد</strong><small>جدول عملکرد و پرداخت</small></span></button>
-    <button class="@SectionClass(1)" @onclick="() => _activeSection = 1"><span class="section-icon">﷼</span><span><strong>تعریف نرخ‌ها</strong><small>ثبت و مدیریت نرخ عملیات</small></span></button>
+    <button class="@SectionClass(1)" @onclick="() => _activeSection = 1"><span class="section-icon">تومان</span><span><strong>تعریف نرخ‌ها</strong><small>ثبت و مدیریت نرخ عملیات</small></span></button>
     <button class="@SectionClass(2)" @onclick="() => _activeSection = 2"><span class="section-icon">◉</span><span><strong>سهم سود اعضا</strong><small>درصدها و حساب هر عضو</small></span></button>
 </nav>
 
@@ -120,10 +120,28 @@ else
 @if (_activeSection == 1)
 {
     <section class="rate-manager">
-        <header class="rate-manager-header"><div class="rate-manager-icon">﷼</div><div><small>تنظیمات دستمزد</small><h4>تعریف نرخ عملیات</h4><p>مشخصات نرخ را انتخاب کنید؛ پیش از ثبت، خلاصه نهایی برای تأیید نمایش داده می‌شود.</p></div></header>
+        <header class="rate-manager-header"><div class="rate-manager-icon">تومان</div><div><small>تنظیمات دستمزد</small><h4>تعریف نرخ عملیات</h4><p>مشخصات نرخ را انتخاب کنید؛ پیش از ثبت، خلاصه نهایی برای تأیید نمایش داده می‌شود.</p></div></header>
         <div class="rate-form-grid">
             <div class="rate-field"><label>مسیر تولید</label><select class="form-select" @bind="_ratePath" @bind:after="RateFilterChanged"><option value="0">عادی</option><option value="2">Custom</option><option value="1">صادراتی</option></select></div>
-            <div class="rate-field"><label>عملیات</label><select class="form-select" @bind="_rateAction" @bind:after="RateFilterChanged">@foreach (var a in Actions) { <option value="@a.Id">@a.Title</option> }</select></div>
+            <div class="rate-field">
+                <label id="rate-operation-label">عملیات</label>
+                <div class="rate-operation" @onkeydown="CloseOperationOnEscape">
+                    <button type="button" class="form-select" @ref="_operationTrigger" aria-labelledby="rate-operation-label rate-operation-value"
+                            aria-expanded="@_operationsOpen.ToString().ToLowerInvariant()" @onclick="() => _operationsOpen = !_operationsOpen">
+                        <span id="rate-operation-value">@Actions.FirstOrDefault(a => a.Id == _rateAction).Title</span>
+                    </button>
+                    @if (_operationsOpen)
+                    {
+                        <div class="rate-operation-options" role="group" aria-labelledby="rate-operation-label">
+                            @foreach (var action in Actions)
+                            {
+                                <button type="button" aria-pressed="@((action.Id == _rateAction).ToString().ToLowerInvariant())"
+                                        @onclick="() => SelectRateOperation(action.Id)">@action.Title</button>
+                            }
+                        </div>
+                    }
+                </div>
+            </div>
             @if (!IsSimpleRate)
             {
                 <div class="rate-field"><label>متریال</label><select class="form-select" @bind="_rateMaterial"><option value="">همه متریال‌ها</option>@foreach (var m in _materials) { <option value="@m.Id">@m.Name</option> }</select></div>
@@ -133,7 +151,7 @@ else
                 }
                 <div class="rate-field"><label>@(IsHandpanRate ? "Scale ساز" : "Scale کاسه")</label><select class="form-select" @bind="_rateScale"><option value="">همه Scale‌ها</option>@foreach (var scale in AvailableRateScales) { <option value="@scale.Id">@scale.Name</option> }</select></div>
             }
-            <div class="rate-field rate-amount"><label>نرخ واحد <span>ریال</span></label><input type="number" min="0" inputmode="numeric" class="form-control" @bind="_rateAmount" placeholder="مبلغ را وارد کنید" /></div>
+            <div class="rate-field rate-amount"><label>نرخ واحد <span>تومان</span></label><input type="number" min="0" inputmode="numeric" class="form-control" @bind="_rateAmount" placeholder="مبلغ را وارد کنید" /></div>
         </div>
         @if (!string.IsNullOrWhiteSpace(_rateMessage)) { <div class="rate-success">✓ @_rateMessage</div> }
         <div class="rate-actions"><button class="btn btn-success" @onclick="SaveRateAsync">@(_editingRateId.HasValue ? "ذخیره تغییرات نرخ" : "ثبت نرخ جدید")</button>@if (_editingRateId.HasValue) { <button class="btn btn-outline-secondary" @onclick="CancelRateEdit">انصراف</button> }</div>
@@ -184,7 +202,7 @@ else
     private bool _confirmVisible, _confirmBusy, _confirmDanger;
     private string _confirmTitle = "", _confirmMessage = "", _confirmButton = "تأیید";
     private Func<Task>? _confirmAction;
-    private static readonly (int Id, string Title)[] Actions = [(2, "دیمپل"), (3, "شیپ"), (5, "چسب"), (6, "تیون"), (7, "فاین تیون")];
+    private static readonly (int Id, string Title)[] Actions = [(2, "دیمپل"), (3, "شیپ"), (5, "چسب"), (6, "تیون"), (7, "فاین تیون"), (8, "کنترل کیفیت")];
     private IEnumerable<UserPayrollGroup> UserGroups => GroupLines(_payroll.Lines.Where(x => !x.IsExport && !x.IsCustom));
     private IEnumerable<UserPayrollGroup> CustomUserGroups => GroupLines(_payroll.Lines.Where(x => x.IsCustom && !x.IsExport));
     private IEnumerable<UserPayrollGroup> ExportUserGroups => GroupLines(_payroll.Lines.Where(x => x.IsExport));
@@ -202,7 +220,24 @@ else
     private bool HasStageFilter => _readyForQc || _readyForPackaging || _enteredWarehouse || _readyForExportPackaging || _exportWarehouse;
     private string SectionClass(int section) => _activeSection == section ? "payroll-section-tab active" : "payroll-section-tab";
     private bool IsHandpanRate => _rateAction == 7;
-    private bool IsSimpleRate => _rateAction == 5;
+    private bool IsSimpleRate => _rateAction is 5 or 8;
+    private bool _operationsOpen;
+    private ElementReference _operationTrigger;
+
+    private async Task SelectRateOperation(int action)
+    {
+        _rateAction = action;
+        RateFilterChanged();
+        _operationsOpen = false;
+        await _operationTrigger.FocusAsync();
+    }
+
+    private async Task CloseOperationOnEscape(KeyboardEventArgs args)
+    {
+        if (args.Key != "Escape" || !_operationsOpen) return;
+        _operationsOpen = false;
+        await _operationTrigger.FocusAsync();
+    }
     private IEnumerable<ScaleDto> AvailableRateScales => _rateBowlType switch
     {
         _ when _ratePath == 2 && IsHandpanRate => _scales.Where(x => (x.Usage & 32) != 0),
@@ -227,7 +262,7 @@ else
         var existing = _payroll.Rates.FirstOrDefault(x => x.Id != _editingRateId && x.Action == _rateAction && x.MaterialId == material && x.BowlType == bowl && x.ScaleId == scale && x.IsExport == isExport && x.IsCustom == isCustom);
         if (existing is not null)
         {
-            ShowConfirmation("تأیید جایگزینی نرخ", $"{summary} — نرخ قبلی {existing.Amount:N0} ریال است و با نرخ جدید جایگزین می‌شود. آیا مطمئن هستید؟", "تأیید و جایگزینی", false,
+            ShowConfirmation("تأیید جایگزینی نرخ", $"{summary} — نرخ قبلی {existing.Amount:N0} تومان است و با نرخ جدید جایگزین می‌شود. آیا مطمئن هستید؟", "تأیید و جایگزینی", false,
                 () => PersistRateAsync(material, bowl, scale, isExport, isCustom, true));
             return Task.CompletedTask;
         }
@@ -267,7 +302,7 @@ else
     }
     private void RateFilterChanged() { if (IsHandpanRate) _rateBowlType = ""; if (IsSimpleRate) { _rateMaterial = ""; _rateBowlType = ""; _rateScale = ""; } if (Guid.TryParse(_rateScale, out var id) && !AvailableRateScales.Any(x => x.Id == id)) _rateScale = ""; }
     private static string BowlTypeTitle(int? bowlType) => bowlType == 1 ? "کاسه رو" : bowlType == 2 ? "کاسه زیر" : "همه";
-    private static int ActionOrder(int action) => action switch { 2 => 1, 3 => 2, 5 => 3, 6 => 4, 7 => 5, _ => 99 };
+    private static int ActionOrder(int action) => action switch { 2 => 1, 3 => 2, 5 => 3, 6 => 4, 7 => 5, 8 => 6, _ => 99 };
     private static string RateTypeTitle(PayrollRateDto rate) => rate.Action == 7 ? "ساز" : BowlTypeTitle(rate.BowlType);
     private static string RatePathTitle(PayrollRateDto rate) => rate.IsExport ? "صادراتی" : rate.IsCustom ? "Custom" : "عادی";
     private string RateConfirmationSummary(Guid? material, int? bowl, Guid? scale, bool isExport, bool isCustom)
@@ -277,7 +312,7 @@ else
         var materialName = material.HasValue ? _materials.FirstOrDefault(x => x.Id == material.Value)?.Name ?? "متریال انتخاب‌شده" : "همه متریال‌ها";
         var type = IsHandpanRate ? "ساز" : bowl.HasValue ? BowlTypeTitle(bowl) : "همه نوع‌ها";
         var scaleName = scale.HasValue ? _scales.FirstOrDefault(x => x.Id == scale.Value)?.Name ?? "Scale انتخاب‌شده" : "همه Scale‌ها";
-        return $"مسیر {path}، {action}، {materialName}، {type}، {scaleName}، نرخ {_rateAmount:N0} ریال";
+        return $"مسیر {path}، {action}، {materialName}، {type}، {scaleName}، نرخ {_rateAmount:N0} تومان";
     }
     private void OpenTable(){if(!_from.HasValue||!_to.HasValue)return;Navigation.NavigateTo($"/reports/payroll/table?from={_from:yyyy-MM-dd}&to={_to:yyyy-MM-dd}&qc={_readyForQc}&pack={_readyForPackaging}&warehouse={_enteredWarehouse}&exportPack={_readyForExportPackaging}&exportWarehouse={_exportWarehouse}");}
     private Task MarkPaidAsync(){if(!_from.HasValue||!_to.HasValue)return Task.CompletedTask;ShowConfirmation("تأیید پرداخت",$"دستمزد {_payroll.HandpanCodes.Count} ساز با مبلغ کل {_payroll.Lines.Sum(x=>x.Total):N0} به‌عنوان پرداخت‌شده ثبت شود؟","ثبت پرداخت",false,CompletePaymentAsync);return Task.CompletedTask;}

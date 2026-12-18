@@ -6,12 +6,16 @@
 <PageTitle>ناحیهٔ کاربری | تورسپن</PageTitle>
 <div class="navy-management-page navy-account-page">
 <WorkspacePhotoHero CssClass="account-hero" Kind="account" Title="ناحیهٔ کاربری" Eyebrow="TORSEPAN · MY ACCOUNT" Description='@((_profile?.FullName ?? "همکار تورسپن") + " · عملکرد و تنظیمات حساب شما")' />
-<nav class="account-tabs" aria-label="بخش‌های ناحیهٔ کاربری">
+<nav class="account-tabs @(_canManageExpenses ? "has-expenses" : null)" aria-label="بخش‌های ناحیهٔ کاربری">
     <button class="@(_section == AccountSection.Performance ? "active" : "")" aria-pressed="@(_section == AccountSection.Performance)" @onclick="()=>_section=AccountSection.Performance">عملکرد من</button>
     <button class="@(_section == AccountSection.WorkPlan ? "active" : "")" aria-pressed="@(_section == AccountSection.WorkPlan)" @onclick="()=>_section=AccountSection.WorkPlan">برنامهٔ کاری من</button>
     <button class="@(_section == AccountSection.Payroll ? "active" : "")" aria-pressed="@(_section == AccountSection.Payroll)" @onclick="()=>_section=AccountSection.Payroll">دستمزد من</button>
     <button class="@(_section == AccountSection.Security ? "active" : "")" aria-pressed="@(_section == AccountSection.Security)" @onclick="()=>_section=AccountSection.Security">تنظیمات امنیتی</button>
     <button class="@(_section == AccountSection.Notes ? "active" : "")" aria-pressed="@(_section == AccountSection.Notes)" @onclick="()=>_section=AccountSection.Notes">یادداشت‌ها</button>
+    @if (_canManageExpenses)
+    {
+        <button class="@(_section == AccountSection.Expenses ? "active" : "")" aria-pressed="@(_section == AccountSection.Expenses)" @onclick="() => _section = AccountSection.Expenses">هزینه‌های من</button>
+    }
 </nav>
 @if (_section == AccountSection.WorkPlan)
 {
@@ -52,19 +56,57 @@ else if (_section == AccountSection.Security)
 else
 {
     <section class="account-card filters-card">
-        <div class="activity-filters"><div><label>از تاریخ</label><PersianDatePicker @bind-Value="_from" /></div><div><label>تا تاریخ</label><PersianDatePicker @bind-Value="_to" /></div><button class="primary-action" disabled="@_loading" @onclick="Apply">نمایش بازه</button><button disabled="@_loading" @onclick="CurrentMonth">ماه جاری</button></div>
+        <div class="activity-filters"><div><label>از تاریخ</label><PersianDatePicker @bind-Value="_from" /></div><div><label>تا تاریخ</label><PersianDatePicker @bind-Value="_to" /></div><button class="primary-action" disabled="@(_loading || _savingExpense)" @onclick="Apply">نمایش بازه</button><button disabled="@(_loading || _savingExpense)" @onclick="CurrentMonth">ماه جاری</button></div>
         <small class="help-text">یک روز یا بازه‌ای تا یک سال را انتخاب کنید.</small>
     </section>
     @if (_error is not null) { <div class="account-alert error" role="alert">@_error</div> }
-    @if (_loading) { <div class="account-empty" role="status">@(_section == AccountSection.Payroll ? "در حال دریافت دستمزد…" : "در حال دریافت فعالیت‌ها…")</div> }
+    @if (_loading) { <div class="account-empty" role="status">@(_section is AccountSection.Payroll or AccountSection.Expenses ? "در حال دریافت اطلاعات مالی…" : "در حال دریافت فعالیت‌ها…")</div> }
+    else if (_section == AccountSection.Expenses)
+    {
+        @if (_payrollError is not null) { <div class="account-alert error" role="alert">@_payrollError</div> }
+        else if (_payroll?.CanManageExpenses == true)
+        {
+            <section class="account-card">
+                <div class="section-heading"><h2>هزینه‌های من</h2><strong>@_payroll.ExpenseTotal.ToString("N0") <small>تومان</small></strong></div>
+                <form class="expense-form" @onsubmit="SaveExpenseAsync" @onsubmit:preventDefault>
+                    <label>عنوان<input type="text" required maxlength="120" placeholder="مثلاً هزینه سرور" disabled="@_savingExpense" @bind="_expenseTitle" /></label>
+                    <label>مبلغ (تومان)<input type="number" inputmode="numeric" min="1" max="999999999999999999" step="1" required disabled="@_savingExpense" @bind="_expenseAmount" /></label>
+                    <div class="expense-date"><span>تاریخ هزینه</span><PersianDatePicker @bind-Value="_expenseDate" /></div>
+                    <button class="primary-action" type="submit" disabled="@_savingExpense">ثبت هزینه</button>
+                </form>
+                @if (_expenseError is not null) { <div class="account-alert error" role="alert">@_expenseError</div> }
+                @if (_expenseNotice is not null) { <div class="account-alert success" role="status">@_expenseNotice</div> }
+                @if (_payroll.Expenses.Count == 0) { <p class="account-empty">در این بازه هزینه‌ای ثبت نشده است.</p> }
+                else
+                {
+                    <div class="payroll-lines">
+                        @foreach (var expense in _payroll.Expenses)
+                        {
+                            <article class="expense-line" @key="expense.Id">
+                                <div><strong>@expense.Title</strong><small>@PersianDatePicker.Format(expense.ExpenseDate.ToDateTime(TimeOnly.MinValue))</small></div>
+                                <b>@expense.AmountToman.ToString("N0") <small>تومان</small></b>
+                            </article>
+                        }
+                    </div>
+                }
+            </section>
+        }
+    }
     else if (_section == AccountSection.Payroll)
     {
         @if (_payrollError is not null) { <div class="account-alert error" role="alert">@_payrollError</div> }
         else if (_payroll?.Enabled == true)
         {
             <section class="account-card"><div class="section-heading"><h2>دستمزد من</h2><strong class="payroll-total">@_payroll.Total.ToString("N0") <small>تومان</small></strong></div><p class="help-text">بر اساس آخرین نرخ‌ها در بازهٔ انتخاب‌شده</p>
+                @if (_payroll.CanManageExpenses && _payroll.NetTotal.HasValue)
+                {
+                    <div class="payroll-lines">
+                        <article class="expense-line"><strong>هزینه‌های بازه</strong><b>@_payroll.ExpenseTotal.ToString("N0") <small>تومان</small></b></article>
+                        <article class="expense-line"><strong>مانده پس از هزینه‌ها</strong><b>@_payroll.NetTotal.Value.ToString("N0") <small>تومان</small></b></article>
+                    </div>
+                }
                 @if (_payroll.Lines.Count == 0) { <p class="account-empty">در این بازه دستمزدی ثبت نشده است.</p> }
-                else { <div class="payroll-lines">@foreach (var line in _payroll.Lines) { <article><div><strong>@line.Operation</strong><small>@line.Description</small></div><span>@line.Count × @line.Rate.ToString("N0")</span><b>@line.Total.ToString("N0") <small>تومان</small></b></article> }</div> }
+                else { <div class="payroll-lines">@foreach (var line in _payroll.Lines) { <article><div><strong>@line.Operation</strong><small>@line.Description</small></div><span>@line.Count × @line.Rate.ToString("N0") <small>تومان</small></span><b>@line.Total.ToString("N0") <small>تومان</small></b></article> }</div> }
             </section>
         }
         else { <section class="account-card account-empty">نمایش دستمزد برای حساب شما فعال نیست.</section> }
@@ -101,7 +143,14 @@ else
     private MyPayrollDto? _payroll;
     private OwnProfileDto? _profile;
     private bool _loading,_busy;
-    private enum AccountSection { Performance, WorkPlan, Payroll, Security, Notes }
+    private enum AccountSection { Performance, WorkPlan, Payroll, Security, Notes, Expenses }
+    private bool _canManageExpenses, _savingExpense;
+    private Guid _expenseId = Guid.NewGuid();
+    private PersonalExpenseWriteDto? _lastExpenseAttempt;
+    private string _expenseTitle = "";
+    private decimal? _expenseAmount;
+    private DateTime? _expenseDate = DateTime.UtcNow.AddHours(3.5).Date;
+    private string? _expenseError, _expenseNotice;
     private AccountSection _section = AccountSection.Performance;
     private readonly string _avatarInputId = $"profile-photo-{Guid.NewGuid():N}";
     private string? _error,_profileError,_notice,_payrollError;
@@ -116,11 +165,49 @@ else
         _loading = true; _error = _payrollError = null;
         try { _data = await Workspace.ActivityAsync(_appliedFrom, _appliedTo, page); }
         catch { _data = null; _error = "دریافت گزارش انجام نشد؛ اتصال و ورود به حساب را بررسی کنید."; }
-        try { _payroll = await Workspace.PayrollAsync(_appliedFrom, _appliedTo); }
+        try
+        {
+            _payroll = await Workspace.PayrollAsync(_appliedFrom, _appliedTo);
+            _canManageExpenses = _payroll.CanManageExpenses;
+            if (!_canManageExpenses && _section == AccountSection.Expenses)
+                _section = AccountSection.Payroll;
+        }
         catch (HttpRequestException e) when (e.StatusCode == System.Net.HttpStatusCode.NotFound)
         { _payroll = null; _payrollError = "گزارش دستمزد در دسترس نیست؛ دوباره تلاش کنید."; }
         catch { _payroll = null; _payrollError = "دریافت دستمزد انجام نشد؛ اتصال و ورود به حساب را بررسی کنید."; }
         finally { _loading = false; }
+    }
+    private async Task SaveExpenseAsync()
+    {
+        if (_savingExpense || !_canManageExpenses) return;
+        _expenseNotice = null;
+        var title = _expenseTitle.Trim();
+        if (title.Length is 0 or > 120 || _expenseAmount is not decimal amount ||
+            amount <= 0 || amount > 999_999_999_999_999_999m || amount != decimal.Truncate(amount) ||
+            _expenseDate is not DateTime date || date.Year < 1900 || date.Date > DateTime.UtcNow.AddHours(3.5).Date)
+        {
+            _expenseError = "عنوان، مبلغ صحیح به تومان و تاریخ هزینه را بررسی کنید.";
+            return;
+        }
+
+        _expenseError = null;
+        _savingExpense = true;
+        var expense = new PersonalExpenseWriteDto(title, amount, DateOnly.FromDateTime(date));
+        if (_lastExpenseAttempt is not null && _lastExpenseAttempt != expense) _expenseId = Guid.NewGuid();
+        _lastExpenseAttempt = expense;
+        try
+        {
+            await Workspace.SaveExpenseAsync(_expenseId, expense);
+            _expenseId = Guid.NewGuid();
+            _lastExpenseAttempt = null;
+            _expenseTitle = "";
+            _expenseAmount = null;
+            var outsideRange = date.Date < _appliedFrom?.Date || date.Date > _appliedTo?.Date;
+            _expenseNotice = outsideRange ? "هزینه ثبت شد. برای دیدن آن، بازهٔ شامل تاریخ هزینه را انتخاب کنید." : "هزینه ثبت شد.";
+            await Load(1);
+        }
+        catch { _expenseError = "ثبت هزینه تأیید نشد؛ دوباره تلاش کنید."; }
+        finally { _savingExpense = false; }
     }
     private async Task SaveCredentialsAsync()
     {

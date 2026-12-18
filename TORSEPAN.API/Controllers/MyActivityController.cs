@@ -1,16 +1,18 @@
+using System.ComponentModel.DataAnnotations;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
 using TORSEPAN.Domain.Production;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
 [ApiController,Route("api/me/activity"),Authorize]
-public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
+public sealed class MyActivityController(TORSEPANDbContext db, IConfiguration? configuration = null) : ControllerBase
 {
     [HttpGet]
     public async Task<IActionResult> Get([FromQuery]DateTime? from=null,[FromQuery]DateTime? to=null,
@@ -68,15 +70,29 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
     }
 
     [HttpGet("payroll")]
+    [ResponseCache(NoStore = true, Location = ResponseCacheLocation.None)]
     public async Task<IActionResult> Payroll([FromQuery]DateTime? from=null,[FromQuery]DateTime? to=null,CancellationToken ct=default)
     {
         var userId=Guid.Parse(User.FindFirstValue(ClaimTypes.NameIdentifier)!);
         var enabled=await db.Users.AsNoTracking().Where(x=>x.Id==userId).Select(x=>x.ShowMyPayroll).FirstOrDefaultAsync(ct);
-        if(!enabled)return Ok(new{Enabled=false,Total=0m,Lines=Array.Empty<object>()});
+        var canManageExpenses = await CanManageExpensesAsync(userId, ct);
+        if (!enabled && !canManageExpenses) return Ok(new { Enabled = false, Total = 0m, Lines = Array.Empty<object>() });
         var today=DateTime.UtcNow.AddHours(3.5).Date;var calendar=new PersianCalendar();
         var start=(from??calendar.ToDateTime(calendar.GetYear(today),calendar.GetMonth(today),1,0,0,0,0)).Date;var end=(to??today).Date;
         if(start.Year<1900||start>end||end-start>TimeSpan.FromDays(366))return BadRequest("بازه معتبر تا حداکثر یک سال انتخاب کنید.");
         var startUtc=DateTime.SpecifyKind(start.AddHours(-3.5),DateTimeKind.Utc);var endUtc=DateTime.SpecifyKind(end.AddDays(1).AddHours(-3.5),DateTimeKind.Utc);
+        var startDate = DateOnly.FromDateTime(start);
+        var endDate = DateOnly.FromDateTime(end);
+        var expenses = canManageExpenses
+            ? await db.PersonalExpenses.AsNoTracking()
+                .Where(x => x.UserId == userId && x.ExpenseDate >= startDate && x.ExpenseDate <= endDate)
+                .OrderByDescending(x => x.ExpenseDate).ThenBy(x => x.Id)
+                .Select(x => new ExpenseResponse(x.Id, x.Title, x.AmountToman, x.ExpenseDate))
+                .ToListAsync(ct)
+            : [];
+        var expenseTotal = expenses.Sum(x => x.AmountToman);
+        if (!enabled)
+            return Ok(new { Enabled = false, From = start, To = end, Total = 0m, Lines = Array.Empty<object>(), CanManageExpenses = true, Expenses = expenses, ExpenseTotal = expenseTotal });
         var paidIds=(await db.PayrollPayments.AsNoTracking().Select(x=>x.HandpanIdsJson).ToListAsync(ct)).SelectMany(ParsePaidIds).ToHashSet();
         var eligibleHandpanEvents=await db.ProductionEvents.AsNoTracking()
             .Where(x=>x.HandpanId.HasValue&&x.Action==ProductionAction.Packaging&&x.Result==EventResult.Completed&&x.EventDate>=startUtc&&x.EventDate<endUtc)
@@ -98,7 +114,7 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
             .Include(x=>x.Handpan)!.ThenInclude(x=>x.Assembly).ThenInclude(x=>x.TopBowl).ThenInclude(x=>x.Material)
             .Where(x=>x.UserId==userId&&x.Result==EventResult.Completed&&!x.IsPayrollExcluded&&!x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:")&&x.Description!="Released from glue room"&&
                 ((x.HandpanId.HasValue&&eligibleHandpanIds.Contains(x.HandpanId.Value))||(x.AssemblyId.HasValue&&eligibleAssemblyIds.Contains(x.AssemblyId.Value))||(x.BowlId.HasValue&&eligibleBowlIds.Contains(x.BowlId.Value)))&&
-                (x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Glue||x.Action==ProductionAction.Tune||x.Action==ProductionAction.FineTune||x.Action==ProductionAction.Design)).WithoutFineTuneRework(db.ProductionEvents).ToListAsync(ct);
+                (x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Glue||x.Action==ProductionAction.Tune||x.Action==ProductionAction.FineTune||x.Action==ProductionAction.Design||x.Action==ProductionAction.QualityCheck)).WithoutFineTuneRework(db.ProductionEvents).ToListAsync(ct);
         var rates=await db.PayrollRates.AsNoTracking().ToListAsync(ct);var designs=await db.DesignTypes.AsNoTracking().ToDictionaryAsync(x=>x.Id,ct);
         var lines=events.GroupBy(x=>new{x.Action,IsExport=(x.HandpanId.HasValue&&exportHandpanIds.Contains(x.HandpanId.Value))||
                 (x.AssemblyId.HasValue&&exportAssemblyIds.Contains(x.AssemblyId.Value))||
@@ -107,15 +123,60 @@ public sealed class MyActivityController(TORSEPANDbContext db) : ControllerBase
                 (x.AssemblyId.HasValue&&exportAssemblyIds.Contains(x.AssemblyId.Value))||
                 (x.BowlId.HasValue&&(exportBowlIds.Contains(x.BowlId.Value)||exportHandpanBowlIds.Contains(x.BowlId.Value))))&&
                 (x.Handpan!=null?x.Handpan.Assembly.TopBowl.IsCustomScale:x.Assembly!=null?x.Assembly.TopBowl.IsCustomScale:x.Bowl!=null&&x.Bowl.IsCustomScale),
-            MaterialId=x.Action is ProductionAction.Glue or ProductionAction.Design?(Guid?)null:x.Bowl!=null?x.Bowl.MaterialId:x.Assembly!=null?x.Assembly.TopBowl.MaterialId:x.Handpan!=null?x.Handpan.Assembly.TopBowl.MaterialId:null,
-            Material=x.Action is ProductionAction.Glue or ProductionAction.Design?"":x.Bowl!=null?x.Bowl.Material.Name:x.Assembly!=null?x.Assembly.TopBowl.Material.Name:x.Handpan!=null?x.Handpan.Assembly.TopBowl.Material.Name:"—",
-            BowlType=x.Action is ProductionAction.Glue or ProductionAction.Design||x.Bowl==null?(int?)null:(int)x.Bowl.BowlType,
+            MaterialId=x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck?(Guid?)null:x.Bowl!=null?x.Bowl.MaterialId:x.Assembly!=null?x.Assembly.TopBowl.MaterialId:x.Handpan!=null?x.Handpan.Assembly.TopBowl.MaterialId:null,
+            Material=x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck?"":x.Bowl!=null?x.Bowl.Material.Name:x.Assembly!=null?x.Assembly.TopBowl.Material.Name:x.Handpan!=null?x.Handpan.Assembly.TopBowl.Material.Name:"—",
+            BowlType=x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck||x.Bowl==null?(int?)null:(int)x.Bowl.BowlType,
             DesignId=x.Action==ProductionAction.Design?ParseDesignTypeId(x.Description):null,
             ScaleId=x.Action==ProductionAction.FineTune&&x.Handpan!=null?x.Handpan.ScaleId:(x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Tune)&&x.Bowl!=null?x.Bowl.ScaleId:null,
             Scale=x.Action==ProductionAction.FineTune&&x.Handpan?.Scale!=null?x.Handpan.Scale.Name:(x.Action==ProductionAction.Dimple||x.Action==ProductionAction.Shape||x.Action==ProductionAction.Tune)&&x.Bowl?.Scale!=null?x.Bowl.Scale.Name:""})
-            .Select(g=>{var rate=g.Key.Action==ProductionAction.Design&&g.Key.DesignId.HasValue&&designs.TryGetValue(g.Key.DesignId.Value,out var d)?(g.Key.IsExport?d.ExportRate:d.Rate):rates.Where(r=>r.Action==g.Key.Action&&r.IsExport==g.Key.IsExport&&r.IsCustom==g.Key.IsCustom&&(!r.MaterialId.HasValue||r.MaterialId==g.Key.MaterialId)&&(!r.BowlType.HasValue||(int)r.BowlType==g.Key.BowlType)&&(!r.ScaleId.HasValue||r.ScaleId==g.Key.ScaleId)).OrderByDescending(r=>r.MaterialId.HasValue).ThenByDescending(r=>r.BowlType.HasValue).ThenByDescending(r=>r.ScaleId.HasValue).FirstOrDefault()?.Amount??0;var count=g.Key.Action==ProductionAction.Glue?g.Where(x=>x.HandpanId.HasValue).Select(x=>x.HandpanId).Distinct().Count():g.Count();return new{Operation=OperationLabel(g.Key.Action,g.Key.BowlType.HasValue?(BowlType?)g.Key.BowlType.Value:null,g.Key.IsExport),Description=string.Join(" — ",new[]{g.Key.Material,g.Key.Scale,g.Key.IsCustom?"Custom":""}.Where(x=>!string.IsNullOrWhiteSpace(x))),Count=count,Rate=rate,Total=count*rate};}).OrderBy(x=>x.Operation).ToList();
-        return Ok(new{Enabled=true,From=start,To=end,Total=lines.Sum(x=>x.Total),Lines=lines});
+            .Select(g=>{var rate=g.Key.Action==ProductionAction.Design&&g.Key.DesignId.HasValue&&designs.TryGetValue(g.Key.DesignId.Value,out var d)?(g.Key.IsExport?d.ExportRate:d.Rate):rates.Where(r=>r.Action==g.Key.Action&&((r.IsExport==g.Key.IsExport&&r.IsCustom==g.Key.IsCustom)||(g.Key.Action==ProductionAction.QualityCheck&&!r.IsExport&&!r.IsCustom))&&(!r.MaterialId.HasValue||r.MaterialId==g.Key.MaterialId)&&(!r.BowlType.HasValue||(int)r.BowlType==g.Key.BowlType)&&(!r.ScaleId.HasValue||r.ScaleId==g.Key.ScaleId)).OrderByDescending(r=>r.IsExport==g.Key.IsExport&&r.IsCustom==g.Key.IsCustom).ThenByDescending(r=>r.MaterialId.HasValue).ThenByDescending(r=>r.BowlType.HasValue).ThenByDescending(r=>r.ScaleId.HasValue).FirstOrDefault()?.Amount??0;var count=g.Key.Action==ProductionAction.Glue?g.Where(x=>x.HandpanId.HasValue).Select(x=>x.HandpanId).Distinct().Count():g.Count();return new{Operation=OperationLabel(g.Key.Action,g.Key.BowlType.HasValue?(BowlType?)g.Key.BowlType.Value:null,g.Key.IsExport),Description=string.Join(" — ",new[]{g.Key.Material,g.Key.Scale,g.Key.IsCustom?"Custom":""}.Where(x=>!string.IsNullOrWhiteSpace(x))),Count=count,Rate=rate,Total=count*rate};}).OrderBy(x=>x.Operation).ToList();
+        var total = lines.Sum(x => x.Total);
+        return Ok(new { Enabled = true, From = start, To = end, Total = total, Lines = lines,
+            CanManageExpenses = canManageExpenses, Expenses = expenses, ExpenseTotal = expenseTotal,
+            NetTotal = canManageExpenses ? total - expenseTotal : (decimal?)null });
     }
+
+    [HttpPut("expenses/{id:guid}"), Authorize(Roles = "Administrator")]
+    public async Task<IActionResult> SaveExpense(Guid id, ExpenseRequest request, CancellationToken ct)
+    {
+        if (!Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId))
+            return Unauthorized();
+        if (!await CanManageExpensesAsync(userId, ct)) return Forbid();
+
+        var title = request.Title.Trim();
+        var today = DateOnly.FromDateTime(DateTime.UtcNow.AddHours(3.5));
+        if (id == Guid.Empty || title.Length == 0 || request.AmountToman <= 0 ||
+            request.AmountToman != decimal.Truncate(request.AmountToman) || request.AmountToman > 999_999_999_999_999_999m ||
+            request.ExpenseDate.Year < 1900 || request.ExpenseDate > today)
+            return BadRequest();
+
+        var existing = await db.PersonalExpenses.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.UserId == userId, ct);
+        if (existing is not null)
+            return existing.Title == title && existing.AmountToman == request.AmountToman && existing.ExpenseDate == request.ExpenseDate
+                ? NoContent() : Conflict();
+
+        db.PersonalExpenses.Add(new(id, userId, title, request.AmountToman, request.ExpenseDate));
+        await db.SaveChangesAsync(ct);
+        return NoContent();
+    }
+
+    private async Task<bool> CanManageExpensesAsync(Guid userId, CancellationToken ct)
+    {
+        if (!User.IsInRole("Administrator")) return false;
+        var administrators = db.Users.AsNoTracking().Where(x => x.UserRoles.Any(role => role.Role.Name == "Administrator"));
+        var configuredOwner = configuration?["PersonalExpenses:OwnerUserId"];
+        if (!string.IsNullOrWhiteSpace(configuredOwner))
+            return Guid.TryParse(configuredOwner, out var ownerId) && ownerId == userId &&
+                await administrators.AnyAsync(x => x.Id == userId, ct);
+
+        var matches = await administrators
+            .Where(x => x.FullName == "رضا ضرغامی" || x.FullName == "رضا زرگامی")
+            .Select(x => x.Id).Take(2).ToListAsync(ct);
+        return matches.Count == 1 && matches[0] == userId;
+    }
+
+    public sealed record ExpenseRequest([Required, MaxLength(120)] string Title, decimal AmountToman, DateOnly ExpenseDate);
+    public sealed record ExpenseResponse(Guid Id, string Title, decimal AmountToman, DateOnly ExpenseDate);
 
     private static Guid? ParseDesignTypeId(string? value){if(string.IsNullOrWhiteSpace(value)||!value.StartsWith("DESIGN:"))return null;var parts=value.Split(':');return parts.Length>1&&Guid.TryParse(parts[1],out var id)?id:null;}
     private static List<Guid> ParsePaidIds(string json){try{return JsonSerializer.Deserialize<List<Guid>>(json)??[];}catch{return[];}}

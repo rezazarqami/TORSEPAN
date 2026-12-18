@@ -23,7 +23,21 @@ public sealed class MyActivityRow
     public string Duration {get;set;} = "";
     public string Details {get;set;} = "";
 }
-public sealed class MyPayrollDto { public bool Enabled {get;set;} public DateTime From {get;set;} public DateTime To {get;set;} public decimal Total {get;set;} public List<MyPayrollLineDto> Lines {get;set;}=[]; }
+public sealed class MyPayrollDto
+{
+    public bool Enabled { get; set; }
+    public DateTime From { get; set; }
+    public DateTime To { get; set; }
+    public decimal Total { get; set; }
+    public List<MyPayrollLineDto> Lines { get; set; } = [];
+    public bool CanManageExpenses { get; set; }
+    public List<PersonalExpenseDto> Expenses { get; set; } = [];
+    public decimal ExpenseTotal { get; set; }
+    public decimal? NetTotal { get; set; }
+}
+
+public sealed record PersonalExpenseDto(Guid Id, string Title, decimal AmountToman, DateOnly ExpenseDate);
+public sealed record PersonalExpenseWriteDto(string Title, decimal AmountToman, DateOnly ExpenseDate);
 public sealed class MyPayrollLineDto { public string Operation {get;set;}=""; public string Description {get;set;}=""; public int Count {get;set;} public decimal Rate {get;set;} public decimal Total {get;set;} }
 public sealed class InboxDto
 {

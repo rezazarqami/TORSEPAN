@@ -158,7 +158,7 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
     public async Task<IActionResult> SaveRate(PayrollRateRequest request, CancellationToken ct)
     {
         var action = (ProductionAction)request.Action;
-        var simpleRate = action is ProductionAction.Glue or ProductionAction.Design;
+        var simpleRate = action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck;
         var materialId = simpleRate ? null : request.MaterialId;
         var bowlType = simpleRate ? null : request.BowlType.HasValue ? (BowlType?)request.BowlType.Value : null;
         var scaleId = simpleRate ? null : request.ScaleId;
@@ -292,7 +292,7 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             .Include(x => x.Handpan)!.ThenInclude(x => x.Assembly).ThenInclude(x => x.BottomBowl)
             .Where(x => x.Result == EventResult.Completed && !x.IsPayrollExcluded && !x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:") &&
                 x.Description != "Released from glue room" &&
-                (x.Action == ProductionAction.Dimple || x.Action == ProductionAction.Shape || x.Action == ProductionAction.Glue || x.Action == ProductionAction.Tune || x.Action == ProductionAction.FineTune || x.Action == ProductionAction.Design));
+                (x.Action == ProductionAction.Dimple || x.Action == ProductionAction.Shape || x.Action == ProductionAction.Glue || x.Action == ProductionAction.Tune || x.Action == ProductionAction.FineTune || x.Action == ProductionAction.Design || x.Action == ProductionAction.QualityCheck));
         eventQuery = eventQuery.Where(x =>
             (!x.HandpanId.HasValue || !alreadyPaid.Contains(x.HandpanId.Value)) &&
             (!x.AssemblyId.HasValue || !paidAssemblyIds.Contains(x.AssemblyId.Value)) &&
@@ -312,10 +312,15 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             IsExport = (x.HandpanId.HasValue && exportHandpanIds.Contains(x.HandpanId.Value)) ||
                 (x.AssemblyId.HasValue && exportAssemblyIds.Contains(x.AssemblyId.Value)) ||
                 (x.BowlId.HasValue && (exportBowlIds.Contains(x.BowlId.Value) || exportHandpanBowlIds.Contains(x.BowlId.Value))),
-            IsCustom = false,
-            MaterialId = x.Action is ProductionAction.Glue or ProductionAction.Design ? (Guid?)null : x.Bowl != null ? x.Bowl.MaterialId : x.Assembly != null ? x.Assembly.TopBowl.MaterialId : x.Handpan != null ? x.Handpan.Assembly.TopBowl.MaterialId : (Guid?)null,
-            Material = x.Action is ProductionAction.Glue or ProductionAction.Design ? "" : x.Bowl != null ? x.Bowl.Material.Name : x.Assembly != null ? x.Assembly.TopBowl.Material.Name : x.Handpan != null ? x.Handpan.Assembly.TopBowl.Material.Name : "—",
-            BowlType = x.Action is ProductionAction.Glue or ProductionAction.Design || x.Bowl == null ? (int?)null : (int)x.Bowl.BowlType,
+            IsCustom = x.Action == ProductionAction.QualityCheck &&
+                !(x.HandpanId.HasValue && exportHandpanIds.Contains(x.HandpanId.Value)) &&
+                !(x.AssemblyId.HasValue && exportAssemblyIds.Contains(x.AssemblyId.Value)) &&
+                !(x.BowlId.HasValue && (exportBowlIds.Contains(x.BowlId.Value) || exportHandpanBowlIds.Contains(x.BowlId.Value))) &&
+                (x.Handpan != null ? x.Handpan.Assembly.TopBowl.IsCustomScale :
+                    x.Assembly != null ? x.Assembly.TopBowl.IsCustomScale : x.Bowl != null && x.Bowl.IsCustomScale),
+            MaterialId = x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck ? (Guid?)null : x.Bowl != null ? x.Bowl.MaterialId : x.Assembly != null ? x.Assembly.TopBowl.MaterialId : x.Handpan != null ? x.Handpan.Assembly.TopBowl.MaterialId : (Guid?)null,
+            Material = x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck ? "" : x.Bowl != null ? x.Bowl.Material.Name : x.Assembly != null ? x.Assembly.TopBowl.Material.Name : x.Handpan != null ? x.Handpan.Assembly.TopBowl.Material.Name : "—",
+            BowlType = x.Action is ProductionAction.Glue or ProductionAction.Design or ProductionAction.QualityCheck || x.Bowl == null ? (int?)null : (int)x.Bowl.BowlType,
             DesignTypeId = x.Action == ProductionAction.Design ? ParseDesignTypeId(x.Description) : null,
             LegacyScaleId = (x.Action == ProductionAction.Dimple || x.Action == ProductionAction.Shape || x.Action == ProductionAction.Tune) && x.Bowl != null ? x.Bowl.LegacyScaleId : (Guid?)null,
             NoteCount = x.Action == ProductionAction.FineTune && x.Handpan != null ? x.Handpan.NoteCount
@@ -330,8 +335,11 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
         {
             var rate = g.Key.Action == ProductionAction.Design && g.Key.DesignTypeId.HasValue && designTypes.TryGetValue(g.Key.DesignTypeId.Value, out var designType)
                 ? (g.Key.IsExport ? designType.ExportRate : designType.Rate)
-                : rates.Where(r => r.IsExport == g.Key.IsExport && r.IsCustom == g.Key.IsCustom && r.Action == g.Key.Action && (!r.MaterialId.HasValue || r.MaterialId == g.Key.MaterialId) && (!r.BowlType.HasValue || (int)r.BowlType == g.Key.BowlType) && TORSEPAN.Domain.Entities.ScaleFamilyNames.MatchesPayrollRate(r.Scale, g.Key.ScaleId, r.ScaleId, g.Key.NoteCount, g.Key.LegacyScaleId))
-                    .OrderByDescending(r => r.MaterialId.HasValue).ThenByDescending(r => r.BowlType.HasValue).ThenByDescending(r => r.ScaleId.HasValue).ThenByDescending(r => r.ScaleId.HasValue && r.ScaleId == g.Key.LegacyScaleId).ThenByDescending(r => r.Scale?.LegacyNoteCount.HasValue == true || TORSEPAN.Domain.Entities.ScaleFamilyNames.GenericNoteCount(r.Scale?.Name).HasValue).FirstOrDefault()?.Amount ?? 0;
+                : rates.Where(r => r.Action == g.Key.Action &&
+                    ((r.IsExport == g.Key.IsExport && r.IsCustom == g.Key.IsCustom) ||
+                        (g.Key.Action == ProductionAction.QualityCheck && !r.IsExport && !r.IsCustom)) && (!r.MaterialId.HasValue || r.MaterialId == g.Key.MaterialId) && (!r.BowlType.HasValue || (int)r.BowlType == g.Key.BowlType) && TORSEPAN.Domain.Entities.ScaleFamilyNames.MatchesPayrollRate(r.Scale, g.Key.ScaleId, r.ScaleId, g.Key.NoteCount, g.Key.LegacyScaleId))
+                    .OrderByDescending(r => r.IsExport == g.Key.IsExport && r.IsCustom == g.Key.IsCustom)
+                    .ThenByDescending(r => r.MaterialId.HasValue).ThenByDescending(r => r.BowlType.HasValue).ThenByDescending(r => r.ScaleId.HasValue).ThenByDescending(r => r.ScaleId.HasValue && r.ScaleId == g.Key.LegacyScaleId).ThenByDescending(r => r.Scale?.LegacyNoteCount.HasValue == true || TORSEPAN.Domain.Entities.ScaleFamilyNames.GenericNoteCount(r.Scale?.Name).HasValue).FirstOrDefault()?.Amount ?? 0;
             var count = g.Key.Action == ProductionAction.Glue ? g.Where(x => x.HandpanId.HasValue).Select(x => x.HandpanId).Distinct().Count()
                 : g.Count();
             return new PayrollLine(g.Key.UserId, string.IsNullOrWhiteSpace(g.Key.FullName) ? g.Key.UserName : g.Key.FullName, g.Key.DisplayOrder, (int)g.Key.Action, Title(g.Key.Action), g.Key.MaterialId, g.Key.Material, g.Key.BowlType, g.Key.ScaleId, g.Key.Scale, count, rate, count * rate, g.Key.IsExport, g.Key.IsCustom,
@@ -544,8 +552,8 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
         }
         return result + match.Groups["rest"].Value;
     }
-    private static int ActionOrder(int action) => action switch { 2 => 1, 3 => 2, 13 => 3, 5 => 4, 6 => 5, 7 => 6, _ => 99 };
-    private static string Title(ProductionAction action) => action switch { ProductionAction.Dimple => "دیمپل", ProductionAction.Shape => "شیپ", ProductionAction.Design => "دیزاین", ProductionAction.Glue => "چسب", ProductionAction.Tune => "تیون", ProductionAction.FineTune => "فاین تیون", _ => action.ToString() };
+    private static int ActionOrder(int action) => action switch { 2 => 1, 3 => 2, 13 => 3, 5 => 4, 6 => 5, 7 => 6, 8 => 7, _ => 99 };
+    private static string Title(ProductionAction action) => action switch { ProductionAction.Dimple => "دیمپل", ProductionAction.Shape => "شیپ", ProductionAction.Design => "دیزاین", ProductionAction.Glue => "چسب", ProductionAction.Tune => "تیون", ProductionAction.FineTune => "فاین تیون", ProductionAction.QualityCheck => "کنترل کیفیت", _ => action.ToString() };
 }
 
 public sealed record PayrollCalculation(DateTime From, DateTime To, List<PayrollLine> Lines, List<PayrollUser> Users, List<PayrollRateDto> Rates, List<Guid> HandpanIds, List<string> HandpanCodes, bool ReadyForQc, bool ReadyForPackaging, bool EnteredWarehouse, bool ReadyForExportPackaging, bool ExportWarehouse, List<PayrollUnknownInstrument>? UnknownInstruments = null);

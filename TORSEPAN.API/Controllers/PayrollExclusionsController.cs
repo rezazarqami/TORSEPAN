@@ -12,7 +12,7 @@ namespace TORSEPAN.API.Controllers;
 [ApiController, Route("api/payroll-exclusions"), Authorize(Roles = "Administrator,ProductionManager")]
 public sealed class PayrollExclusionsController(TORSEPANDbContext db) : ControllerBase
 {
-    private static readonly ProductionAction[] Allowed = [ProductionAction.Dimple, ProductionAction.Shape, ProductionAction.Tune, ProductionAction.Glue, ProductionAction.Design, ProductionAction.FineTune];
+    private static readonly ProductionAction[] Allowed = [ProductionAction.Dimple, ProductionAction.Shape, ProductionAction.Tune, ProductionAction.Glue, ProductionAction.Design, ProductionAction.FineTune, ProductionAction.QualityCheck];
 
     [HttpGet("lookup")]
     public async Task<IActionResult> Lookup([FromQuery] string code, CancellationToken ct)
@@ -74,7 +74,7 @@ public sealed class PayrollExclusionsController(TORSEPANDbContext db) : Controll
         return NoContent();
     }
 
-    private static string Title(ProductionAction action) => action switch { ProductionAction.Dimple => "Dimple", ProductionAction.Shape => "Shape", ProductionAction.Tune => "Tune", ProductionAction.Glue => "چسب", ProductionAction.Design => "Design", ProductionAction.FineTune => "Fine Tune", _ => action.ToString() };
+    private static string Title(ProductionAction action) => action switch { ProductionAction.Dimple => "Dimple", ProductionAction.Shape => "Shape", ProductionAction.Tune => "Tune", ProductionAction.Glue => "چسب", ProductionAction.Design => "Design", ProductionAction.FineTune => "Fine Tune", ProductionAction.QualityCheck => "کنترل کیفیت", _ => action.ToString() };
 }
 public sealed record PayrollExclusionSave(IReadOnlyCollection<Guid> EventIds, bool Excluded);
 

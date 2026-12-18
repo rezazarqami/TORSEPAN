@@ -67,6 +67,9 @@ public sealed class PersonalWorkspaceService(ApiClient api)
         if(to.HasValue)query+="&to="+to.Value.ToString("yyyy-MM-dd",CultureInfo.InvariantCulture);
         return await api.GetAsync<MyPayrollDto>(query)??new();
     }
+    public async Task SaveExpenseAsync(Guid id, PersonalExpenseWriteDto expense) =>
+        await api.PutAsync<PersonalExpenseWriteDto, object?>($"me/activity/expenses/{id}", expense);
+
     public async Task<InboxDto> InboxAsync(int page=1)=>await api.GetAsync<InboxDto>($"notifications?page={page}")??new();
     public async Task<InboxDto> AnnouncementsAsync(int page=1)=>await api.GetAsync<InboxDto>($"notifications/announcements?page={page}")??new();
     public async Task<List<ConversationDto>> ConversationsAsync()=>(await api.GetAsync<ConversationListDto>("notifications/conversations"))?.Items??[];

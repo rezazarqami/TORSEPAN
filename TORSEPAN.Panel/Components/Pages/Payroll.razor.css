@@ -90,3 +90,30 @@
         line-height:1.5;
     }
 }
+
+.rate-operation { position: relative; }
+.rate-operation > button { text-align: start; }
+.rate-operation-options {
+    position: absolute;
+    z-index: 5;
+    inset-inline: 0;
+    top: calc(100% + 6px);
+    display: grid;
+    gap: 3px;
+    padding: 5px;
+    background: #0a233a;
+    border: 1px solid #49667d;
+    border-radius: 12px;
+    box-shadow: 0 12px 24px #020e1cb3;
+}
+.rate-operation-options button {
+    min-height: 40px;
+    padding: 6px 10px;
+    text-align: start;
+    color: #e6eff6;
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 8px;
+}
+.rate-operation-options button:hover, .rate-operation-options button:focus-visible { background: #1d405c; }
+.rate-operation-options button[aria-pressed="true"] { border-color: #9c8454; color: #f9dfa2; }

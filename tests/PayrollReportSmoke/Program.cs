@@ -101,8 +101,15 @@ Check((await db.SaleProfitEntries.SingleAsync(x => x.HandpanId == reworked.Id &&
     x.Action == ProductionAction.FineTune)).UserId == user.Id, "only the original fine tuner accrues the fine-tune profit share");
 await db.SaveChangesAsync(); db.ChangeTracker.Clear();
 var controller = new PayrollController(db, null!, null!, null!, null!);
+Check(await controller.SaveRate(new(null, 8, material.Id, 1, scale.Id, false, false, 250_000m), default) is NoContentResult,
+    "quality control rate saves through the normal payroll endpoint");
+
 var result = (OkObjectResult)await controller.Get(DateTime.Today.AddDays(-1), DateTime.Today.AddDays(1));
 var c = (PayrollCalculation)result.Value!;
+Check(c.Rates.Single(x => x.Action == 8) is { MaterialId: null, BowlType: null, ScaleId: null } &&
+    c.Lines.Single(x => x.Action == 8) is { Count: 1, Total: 250_000m } qcLine && qcLine.UserId == qcUser.Id,
+    "only approved quality control pays the configured per-instrument rate to its performer");
+
 Check(c.Lines.Where(x => x.Action == 7).Sum(x => x.Count) == 5 && c.Lines.All(x => x.UserId != repairer.Id),
     "payroll counts only original fine tunes, including records from before the fix");
 Check(c.UnknownInstruments!.Select(x => x.Code).SequenceEqual(new[] { "TEST-UNKNOWN", "TEST-UNKNOWN-BOTTOM" }), "unknown notes return exact instrument and bowl codes");

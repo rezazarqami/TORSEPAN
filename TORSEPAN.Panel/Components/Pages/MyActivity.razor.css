@@ -10,4 +10,28 @@
 
 .account-tabs{grid-template-columns:repeat(5,minmax(0,1fr))}@media(max-width:700px){.account-tabs{grid-template-columns:repeat(2,minmax(0,1fr))}}
 
-@media(max-width:700px){.account-tabs button:last-child{grid-column:1/-1}}
+@media(max-width:700px){.account-tabs:not(.has-expenses) button:last-child{grid-column:1/-1}}
+
+.expense-form {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: end;
+    gap: 12px;
+    margin-block: 16px;
+}
+.expense-form label, .expense-date { display: grid; gap: 6px; min-width: 0; }
+.expense-form input {
+    width: 100%;
+    min-height: 44px;
+    padding: 8px 10px;
+    border: 1px solid #49667d;
+    border-radius: 12px;
+    background: #071d31;
+    color: #e6eff6;
+}
+.expense-form button { min-height: 44px; }
+@media (max-width: 420px) {
+    .expense-form { grid-template-columns: minmax(0, 1fr); }
+}
+
+.payroll-lines .expense-line { grid-template-columns: minmax(0, 1fr) auto; }

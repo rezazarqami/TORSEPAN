@@ -41,6 +41,7 @@ internal static class ApiSmoke
   var report=Value<MyActivityDto>(await activity.Get(DateTime.UtcNow.Date.AddDays(-1),DateTime.UtcNow.Date.AddDays(1)));
   Check(report.Total==1&&report.Completed==1&&report.Items.Count==1&&report.Summary.Sum(x=>x.Count)==1,"personal totals, summary and history exclude domestic and export packaging before aggregation");
   Check(report.Items[0].Operation.Contains("تیون")&&await db.ProductionEvents.CountAsync(x=>x.UserId==me.Id||x.UserId==other.Id)==4,"packaging records and other members' production history remain stored");
+  await VerifyExpensesAsync(db, me, other);
   // Execute the actual additive migration over the previous Users schema with existing accounts.
   await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"Users\" DROP COLUMN \"CredentialVersion\", DROP COLUMN \"AvatarPng\", DROP COLUMN \"AvatarVersion\"");
   await db.Database.ExecuteSqlRawAsync("ALTER TABLE \"RefreshTokens\" DROP COLUMN \"CredentialVersion\"");
@@ -94,6 +95,59 @@ internal static class ApiSmoke
   var current="last-password-123";foreach(var password in new[]{"abcdef","123456","!!!!!!"}){Check(await profile.Credentials(new(me.UserName,current,password,password),default) is OkObjectResult&&me.VerifyPassword(password),"server accepts six-character passwords without composition requirements");current=password;}
   Check(typeof(MyProfileController).GetCustomAttribute<AuthorizeAttribute>() is not null&&typeof(MyProfileController).GetMethod("Credentials")!.GetCustomAttribute<EnableRateLimitingAttribute>() is not null,"profile requires authentication and credential changes are rate-limited");
  }
+ private static async Task VerifyExpensesAsync(TORSEPANDbContext db, User owner, User other)
+ {
+  await db.Database.ExecuteSqlRawAsync("DROP TABLE \"PersonalExpenses\"");
+  var migration = new AddPersonalExpenses();
+  var builder = new MigrationBuilder("Npgsql.EntityFrameworkCore.PostgreSQL");
+  typeof(AddPersonalExpenses).GetMethod("Up", BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(migration, [builder]);
+  foreach (var command in db.GetService<IMigrationsSqlGenerator>().Generate(builder.Operations, db.Model))
+   await db.Database.ExecuteSqlRawAsync(command.CommandText);
+  var role = await db.Roles.SingleOrDefaultAsync(x => x.Name == "Administrator");
+  if (role is null)
+  {
+   role = new Role("Administrator", "مدیر");
+   db.Roles.Add(role);
+  }
+  owner.ChangeFullName("رضا ضرغامی");
+  owner.SetShowMyPayroll(true);
+  db.UserRoles.AddRange(new UserRole(owner.Id, role.Id), new UserRole(other.Id, role.Id));
+  await db.SaveChangesAsync();
+
+  MyActivityController As(User user, bool isAdmin = true)
+  {
+   var claims = new List<Claim> { new(ClaimTypes.NameIdentifier, user.Id.ToString()) };
+   if (isAdmin) claims.Add(new(ClaimTypes.Role, "Administrator"));
+   return new(db)
+   {
+    ControllerContext = new()
+    {
+     HttpContext = new DefaultHttpContext { User = new ClaimsPrincipal(new ClaimsIdentity(claims, "fixture")) }
+    }
+   };
+  }
+
+  var today = DateTime.UtcNow.AddHours(3.5).Date;
+  var date = DateOnly.FromDateTime(today);
+  var id = Guid.NewGuid();
+  var request = new MyActivityController.ExpenseRequest("هزینه سرور", 125_000m, date);
+  Check(await As(other).SaveExpense(id, request, default) is ForbidResult &&
+        await As(owner, false).SaveExpense(id, request, default) is ForbidResult,
+        "an unrelated administrator and an owner without the admin claim cannot register expenses");
+  Check(await As(owner).SaveExpense(Guid.NewGuid(), request with { AmountToman = 1.5m }, default) is BadRequestResult,
+        "expenses require whole toman");
+  Check(await As(owner).SaveExpense(id, request, default) is NoContentResult &&
+        await As(owner).SaveExpense(id, request, default) is NoContentResult,
+        "retrying an expense saves it only once");
+  var report = Value<MyPayrollDto>(await As(owner).Payroll(today, today));
+  Check(report.CanManageExpenses && report.Expenses.Single().Title == request.Title &&
+        report.ExpenseTotal == request.AmountToman && report.NetTotal == report.Total - request.AmountToman,
+        "the selected payroll range deducts the owner expense once at its original toman amount");
+  Check(Value<MyPayrollDto>(await As(owner).Payroll(today.AddDays(-1), today.AddDays(-1))).ExpenseTotal == 0 &&
+        !Value<MyPayrollDto>(await As(other).Payroll(today, today)).CanManageExpenses,
+        "expenses stay private and outside other reporting dates");
+ }
+
  private static ClaimsPrincipal Principal(Guid id,int? version=null)=>new(new ClaimsIdentity(new[]{new Claim(ClaimTypes.NameIdentifier,id.ToString())}.Concat(version.HasValue?[new Claim("credential_version",version.ToString()!)]:[]),"fixture"));
  private static async Task<bool> TokenAllowed(TORSEPANDbContext db,Guid id,int? version)
  {

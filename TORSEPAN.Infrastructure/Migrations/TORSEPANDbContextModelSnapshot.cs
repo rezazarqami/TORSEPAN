@@ -1571,6 +1571,19 @@ namespace TORSEPAN.Infrastructure.Migrations
                     b.ToTable("VirtualScaleDesigns");
                 });
 
+            modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalExpense", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
+                    b.Property<Guid>("UserId").HasColumnType("uuid");
+                    b.Property<string>("Title").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+                    b.Property<decimal>("AmountToman").HasPrecision(18, 0).HasColumnType("numeric(18,0)");
+                    b.Property<DateOnly>("ExpenseDate").HasColumnType("date");
+
+                    b.HasKey("Id");
+                    b.HasIndex("UserId", "ExpenseDate");
+                    b.ToTable("PersonalExpenses");
+                });
+
             modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalNote", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");
@@ -2009,6 +2022,15 @@ namespace TORSEPAN.Infrastructure.Migrations
                     b.Navigation("Role");
 
                     b.Navigation("User");
+                });
+
+            modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalExpense", b =>
+                {
+                    b.HasOne("TORSEPAN.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("TORSEPAN.Domain.Entities.PersonalNote", b =>

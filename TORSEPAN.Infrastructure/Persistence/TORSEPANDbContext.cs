@@ -13,6 +13,7 @@ public class TORSEPANDbContext : DbContext
     public DbSet<OfflineDevice> OfflineDevices => Set<OfflineDevice>();
     public DbSet<OfflineReceipt> OfflineReceipts => Set<OfflineReceipt>();
 
+    public DbSet<PersonalExpense> PersonalExpenses => Set<PersonalExpense>();
     public DbSet<PersonalNote> PersonalNotes => Set<PersonalNote>();
     public DbSet<WorkPlan> WorkPlans => Set<WorkPlan>();
     public DbSet<User> Users => Set<User>();
@@ -77,6 +78,13 @@ public class TORSEPANDbContext : DbContext
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+        modelBuilder.Entity<PersonalExpense>(b =>
+        {
+            b.Property(x => x.Title).HasMaxLength(120);
+            b.Property(x => x.AmountToman).HasPrecision(18, 0);
+            b.HasIndex(x => new { x.UserId, x.ExpenseDate });
+            b.HasOne<User>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);
+        });
         modelBuilder.Entity<PersonalNote>(b =>
         {
             b.Property(x => x.Title).HasMaxLength(120);
