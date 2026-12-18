@@ -33,6 +33,9 @@ public sealed class BowlService
         return _api.GetAsync<PagedResult<BowlDto>>("bowls?" + string.Join("&", values));
     }
 
+    public Task ReturnToExportPackagingAsync(Guid id) =>
+        _api.PostAsync<object, object?>($"bowls/{id}/rollback?expectedStage={(int)TORSEPAN.Domain.Enums.ProductionStage.ExportWarehouse}", new { });
+
     public Task RollbackAsync(Guid id) => _api.PostAsync<object, object?>($"bowls/{id}/rollback", new { });
 
     public Task<SuggestedBowlCodeDto?> GetSuggestedCodeAsync(Guid? materialId=null,int? bowlType=null)

@@ -81,7 +81,7 @@ internal static class ReportPdfPreviewFixtures
             Enumerable.Range(1,32).Select(i=>$"TS-{700+i}").ToList(),true,true,true,true,true);
         var buildPayroll=typeof(PayrollController).GetMethod("BuildPdf",BindingFlags.Static|BindingFlags.NonPublic)
             ?? throw new InvalidOperationException("Payroll PDF builder was not found.");
-        var fullPayrollPdf=(byte[])buildPayroll.Invoke(null,[payroll,production])!;
+        var fullPayrollPdf=(byte[])buildPayroll.Invoke(null,[payroll,production,null,null])!;
 
         return new Dictionary<string,byte[]>
         {

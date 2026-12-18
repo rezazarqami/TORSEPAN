@@ -1,6 +1,7 @@
 using MediatR;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using TORSEPAN.API.Common.Extensions;
 using TORSEPAN.Application.Bowls.Queries.GetAllBowls;
 using TORSEPAN.Application.Bowls.Queries.GetBowlById;
@@ -41,8 +42,18 @@ public sealed class BowlsController : ControllerBase
 
     [HttpPost("{id:guid}/rollback")]
     [Authorize(Roles = "Administrator")]
-    public async Task<IActionResult> Rollback(Guid id, CancellationToken cancellationToken)
-        => await _rollbackService.RollbackBowlAsync(id, cancellationToken) ? NoContent() : BadRequest();
+    public async Task<IActionResult> Rollback(Guid id, CancellationToken cancellationToken, [FromQuery] ProductionStage? expectedStage = null)
+    {
+        try
+        {
+            if (await _rollbackService.RollbackBowlAsync(id, cancellationToken, expectedStage)) return NoContent();
+            return expectedStage.HasValue ? Conflict() : BadRequest();
+        }
+        catch (DbUpdateConcurrencyException) when (expectedStage.HasValue)
+        {
+            return Conflict();
+        }
+    }
 
     [HttpGet]
     public async Task<ActionResult<PagedResult<BowlDto>>> GetAll(

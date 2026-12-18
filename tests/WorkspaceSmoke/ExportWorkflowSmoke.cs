@@ -53,7 +53,24 @@ internal static class ExportWorkflowSmoke
         Check(tune.Description == "Tune completed - export package" && tune.UserId == user.Id && await db.ProductionEvents.CountAsync() == 1,
             "route correction preserves tuner and avoids duplicate payroll events");
         Check((await routing.Handle(new(bowl.ProductionCode), default)).IsFailure, "repeat route correction is rejected");
-        bowl.MoveToExportWarehouse(ExportWarehouseLocation.Iran); await db.SaveChangesAsync();
+        db.ChangeTracker.Clear();
+        var packaging = new CompleteExportPackagingCommandHandler(unit, new ExportPerformer(user.Id));
+        Check((await packaging.Handle(new(bowl.ProductionCode, ExportWarehouseLocation.Iran), default)).IsSuccess,
+            "bowl enters the export warehouse through the normal packaging operation");
+        var rollback = new TORSEPAN.Infrastructure.Services.ProductionRollbackService(db);
+        Check(await rollback.RollbackBowlAsync(bowl.Id, default, ProductionStage.ExportWarehouse) &&
+            (await db.Bowls.AsNoTracking().SingleAsync(x => x.Id == bowl.Id)).Stage == ProductionStage.WaitingForExportPackaging,
+            "warehouse rollback returns the bowl to ready for export packaging");
+        Check(!await rollback.RollbackBowlAsync(bowl.Id, default, ProductionStage.ExportWarehouse) &&
+            await db.ProductionEvents.AnyAsync(x => x.Id == tune.Id) &&
+            !await db.ProductionEvents.AnyAsync(x => x.BowlId == bowl.Id && x.Action == ProductionAction.Packaging),
+            "a stale warehouse retry cannot undo tuning and the old packaging event is removed");
+        db.ChangeTracker.Clear();
+        Check((await packaging.Handle(new(bowl.ProductionCode, ExportWarehouseLocation.Iran), default)).IsSuccess,
+            "returned bowl can be packaged again");
+        bowl = await db.Bowls.SingleAsync(x => x.Id == bowl.Id);
+        handpan = await db.Handpans.SingleAsync(x => x.Id == handpan.Id);
+        user = await db.Users.SingleAsync(x => x.Id == user.Id);
         var controller = new ExportWarehouseController(db) { ControllerContext = new() { HttpContext = new DefaultHttpContext {
             User = new ClaimsPrincipal(new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, user.Id.ToString())], "test")) } } };
         ExportItemsShipmentRequest Shipment(params ExportShipmentItem[] items) => new(items, "buyer", null, "Germany", "air", true);
@@ -107,6 +124,7 @@ internal static class ExportWorkflowSmoke
         typeof(ExportWarehouse).GetField("_items", flags)!.SetValue(page, rows);
         var selected = (HashSet<Guid>)typeof(ExportWarehouse).GetField("_selected", flags)!.GetValue(page)!;
         void All(bool value) => typeof(ExportWarehouse).GetMethod("ToggleAll", flags)!.Invoke(page, [new Microsoft.AspNetCore.Components.ChangeEventArgs { Value=value }]);
+        typeof(ExportWarehouse).GetMethod("SelectInventoryTab", flags)!.Invoke(page, ["bowls"]);
         All(true); Check(selected.SetEquals(rows.Take(2).Select(x=>x.Id)), "select all is scoped to the active warehouse and item tab");
         typeof(ExportWarehouse).GetMethod("Toggle", flags)!.Invoke(page, [rows[0].Id, false]);
         Check(selected.SetEquals([rows[1].Id]), "individual items can be deselected after selecting all");
@@ -116,5 +134,14 @@ internal static class ExportWorkflowSmoke
         typeof(ExportWarehouse).GetMethod("SelectInventoryTab", flags)!.Invoke(page, ["bowls"]);
         typeof(ExportWarehouse).GetField("_search", flags)!.SetValue(page, "B2"); All(true);
         Check(selected.SetEquals([rows[1].Id]), "filtered select-all includes only matching visible goods");
+    }
+    private sealed class ExportPerformer(Guid id) : TORSEPAN.Application.Common.Interfaces.IUserContext
+    {
+        public Guid? UserId => id;
+        public string? UserName => null;
+        public string? FullName => null;
+        public bool IsAuthenticated => true;
+        public IReadOnlyCollection<string> Roles => [];
+        public bool IsInRole(string role) => false;
     }
 }

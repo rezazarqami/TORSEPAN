@@ -248,6 +248,8 @@ function create(native,model,workspace,now=()=>new Date()){
   const productionMatch=path.match(/^(bowls|production)\/([^/]+)(?:\/(rollback))?$/);
   if(productionMatch&&(method==='DELETE'||productionMatch[3]==='rollback')){
    const kind=productionMatch[1]==='bowls'?'bowl':'handpan',b=kind==='bowl'?c.b.find(x=>x.id===productionMatch[2]):c.b.find(x=>handpanId(c,x)===productionMatch[2]);if(!b)throw Error('کاسه یا ساز پیدا نشد.');if(kind==='bowl'&&b.instrumentCode&&productionMatch[3])throw Error('کاسه مونتاژشده را از صفحهٔ ساز بازگردانی کنید.');
+   const expectedStage=productionMatch[3]&&q.has('expectedStage')?Number(q.get('expectedStage')):undefined;
+   if(expectedStage!==undefined&&b.stage!==expectedStage)throw Error('کاسه دیگر در وضعیت مورد انتظار نیست.');
    const affected=kind==='handpan'||method==='DELETE'&&b.instrumentCode?c.b.filter(x=>x.code===b.code||x.code===b.pairCode):[b],ids=new Set(affected.map(x=>x.id)),hId=handpanId(c,b),all=events(c),related=all.filter(e=>ids.has(e.bowlId)||hId&&e.handpanId===hId),deleting=method==='DELETE',restoreMaterials=[];let targetStage=null,removedEventIds=[],detach=false,resetScale=false;
    if(deleting){removedEventIds=related.map(e=>e.id);for(const bowl of affected)restoreMaterials.push({id:meta(c,bowl).materialId,topQuantity:bowl.type===1?1:0,bottomQuantity:bowl.type===2?1:0,quantity:0});}
    else {
@@ -268,7 +270,7 @@ function create(native,model,workspace,now=()=>new Date()){
     removedEventIds=matches.map(e=>e.id);
    }
    if(deleting||kind==='handpan'&&b.stage===18)for(const e of related.filter(e=>removedEventIds.includes(e.id)&&e.description?.startsWith('PACKAGING_ITEMS:')))for(const name of e.description.slice(16).split('|').filter(Boolean)){const m=c.s.materials.find(x=>x.name===name);if(m)restoreMaterials.push({id:m.id,quantity:1,topQuantity:0,bottomQuantity:0});}
-   saveWorkspace(c,'production',deleting?'delete':'rollback',{code:b.code,kind,codes:affected.map(x=>x.code),bowlIds:[...ids],handpanId:hId,targetStage,detach,resetScale,restoreMaterials,removedEventIds});return null;
+   saveWorkspace(c,'production',deleting?'delete':'rollback',{code:b.code,kind,codes:affected.map(x=>x.code),bowlIds:[...ids],handpanId:hId,targetStage,expectedStage,detach,resetScale,restoreMaterials,removedEventIds});return null;
   }
   if(path==='handpans'&&method==='POST'){const top=c.b.find(x=>x.id===data.topBowlId),bottom=c.b.find(x=>x.id===data.bottomBowlId);if(!top||!bottom||top.type!==1||bottom.type!==2||top.instrumentCode||bottom.instrumentCode)throw Error('کاسه رو و زیر آزاد انتخاب کنید.');if(!data.serialNumber?.trim()||instruments(c).some(x=>x.serialNumber===data.serialNumber.trim()))throw Error('شماره ساز خالی یا تکراری است.');const id=root.crypto.randomUUID();saveWorkspace(c,'production','assemble',{id,assemblyId:root.crypto.randomUUID(),topCode:top.code,bottomCode:bottom.code,...data});return id;}
   let special=path.match(/^designs\/registrations\/([^/]+)$/);if(special&&method==='DELETE'){const e=events(c).find(x=>x.id===special[1]&&x.action===13),b=c.b.find(x=>x.id===e?.bowlId);if(!b||[18,20].includes(b.stage))throw Error('حذف دیزاین در وضعیت فعلی مجاز نیست.');saveWorkspace(c,'designRegistrations','delete',{id:e.id,code:b.code});return null;}

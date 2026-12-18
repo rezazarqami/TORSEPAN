@@ -26,6 +26,11 @@
 </nav>
 
 <div @ref="_inventorySection"></div>
+@if (_returnNotice is not null)
+{
+    <div class="alert alert-success" role="status">@_returnNotice</div>
+}
+
 @if (_loading)
 {
     <Card><div class="text-center p-5"><div class="spinner-border"></div></div></Card>
@@ -49,7 +54,7 @@ else
             }
             else
             {
-                <div class="inventory-cards">@foreach (var item in WarehouseBowls) { <article class="inventory-item @(_selected.Contains(item.Id)?"selected":null)"><label class="item-select"><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e=>Toggle(item.Id,(bool)(e.Value??false))" /><span></span></label><div class="item-main"><small>@item.ItemKind</small><strong dir="ltr">@item.ProductionCode</strong><p>@item.Detail</p></div><span class="location-badge">@WarehouseName(item.Location)</span><div class="row-actions"><AuthorizeView Roles="Administrator,ProductionManager,SalesAdmin"><button class="btn btn-sm btn-outline-primary" @onclick="()=>OpenLocationEditor(item)">تغییر انبار</button></AuthorizeView><AuthorizeView Roles="Workshop,Administrator,ProductionManager,SalesAdmin"><button class="btn btn-sm btn-success" @onclick="()=>OpenShipment(item)">ثبت فروش</button></AuthorizeView><AuthorizeView Roles="Administrator"><button class="btn btn-sm btn-outline-danger" @onclick="()=>RequestDelete(item)">حذف</button></AuthorizeView></div></article> }</div>
+                <div class="inventory-cards">@foreach (var item in WarehouseBowls) { <article class="inventory-item @(_selected.Contains(item.Id)?"selected":null)"><label class="item-select"><input type="checkbox" checked="@_selected.Contains(item.Id)" @onchange="e=>Toggle(item.Id,(bool)(e.Value??false))" /><span></span></label><div class="item-main"><small>@item.ItemKind</small><strong dir="ltr">@item.ProductionCode</strong><p>@item.Detail</p></div><span class="location-badge">@WarehouseName(item.Location)</span><div class="row-actions"><AuthorizeView Roles="Administrator,ProductionManager,SalesAdmin"><button class="btn btn-sm btn-outline-primary" @onclick="()=>OpenLocationEditor(item)">تغییر انبار</button></AuthorizeView><AuthorizeView Roles="Workshop,Administrator,ProductionManager,SalesAdmin"><button class="btn btn-sm btn-success" @onclick="()=>OpenShipment(item)">ثبت فروش</button></AuthorizeView><AuthorizeView Roles="Administrator"><button class="btn btn-sm btn-outline-danger" @onclick="()=>RequestDelete(item)">حذف</button><button type="button" class="btn btn-sm btn-outline-warning export-bowl-return" @onclick="()=>RequestReturn(item)">برگشت به بسته‌بندی صادراتی</button></AuthorizeView></div></article> }</div>
             }
         </div>
     }
@@ -122,6 +127,10 @@ else
     <div class="shipment-overlay" @onclick="CloseLocationEditor"><section class="location-dialog" @onclick:stopPropagation="true"><small>ویرایش جایگاه موجودی</small><h3>@(_locationItems.Count>1?$"انتقال {_locationItems.Count} کالا":_locationCandidate.ProductionCode)</h3><p>این مورد به کدام انبار منتقل شود؟</p><div class="location-choices">@foreach(var warehouse in Warehouses){<button disabled="@_savingLocation" class="@(_newLocation==warehouse.Id?"active":"")" @onclick="()=>_newLocation=warehouse.Id"><img class="destination-flag" src="@($"/images/flags/{warehouse.Code.ToLowerInvariant()}.svg")" alt="" width="38" height="26" /><strong>@warehouse.Name</strong></button>}</div>@if(!string.IsNullOrWhiteSpace(_locationError)){<div class="shipment-error">@_locationError</div>}<footer><button class="btn btn-light" disabled="@_savingLocation" @onclick="CloseLocationEditor">انصراف</button><button class="btn btn-primary" disabled="@_savingLocation" @onclick="SaveLocationAsync">ثبت جابه‌جایی</button></footer></section></div>
 }
 
+<AppConfirmDialog IsOpen="@(_returnCandidate is not null)" Title="برگشت به بسته‌بندی صادراتی"
+                  Message="@ReturnMessage" ConfirmText="تأیید برگشت" Error="@_returnError" Busy="@_returning"
+                  OnConfirm="ConfirmReturnAsync" OnCancel="CancelReturn" />
+
 <AppConfirmDialog IsOpen="@(_deleteCandidate is not null)" Title="حذف از انبار صادراتی" Message="@DeleteMessage" ConfirmText="حذف برای همیشه" Error="@_deleteError" Busy="@_deleting" OnConfirm="ConfirmDeleteAsync" OnCancel="CancelDelete" />
 
 </div>
@@ -149,6 +158,51 @@ else
     private async Task AddReferrerAsync(){try{var item=await AttributionService.AddReferrerAsync(_newReferrer);if(item is not null){_attribution.Referrers.Add(item);_referrerId=item.Id;_newReferrer="";}}catch(Exception ex){_error=ex.Message;}}
 
     private Guid? _partyId;
+    private ExportWarehouseItemDto? _returnCandidate;
+    private bool _returning;
+    private string? _returnError, _returnNotice;
+    private string ReturnMessage => _returnCandidate is null ? "" :
+        $"کاسهٔ {_returnCandidate.ProductionCode} از انبار صادراتی به صف «آماده بسته‌بندی صادراتی» برگردد؟";
+
+    private void RequestReturn(ExportWarehouseItemDto item)
+    {
+        _returnCandidate = item;
+        _returnError = _returnNotice = null;
+    }
+
+    private void CancelReturn()
+    {
+        if (!_returning) _returnCandidate = null;
+    }
+
+    private async Task ConfirmReturnAsync()
+    {
+        var item = _returnCandidate;
+        if (item is null || _returning) return;
+        _returning = true;
+        _returnError = null;
+        try
+        {
+            await BowlService.ReturnToExportPackagingAsync(item.Id);
+            _items.Remove(item);
+            _selected.Remove(item.Id);
+            _returnCandidate = null;
+            _returnNotice = $"کاسهٔ {item.ProductionCode} به صف آماده بسته‌بندی صادراتی برگشت.";
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            _returnError = "وضعیت کاسه تغییر کرده است. فهرست را دوباره بارگذاری کنید.";
+        }
+        catch
+        {
+            _returnError = "برگشت کاسه انجام نشد. دوباره تلاش کنید.";
+        }
+        finally
+        {
+            _returning = false;
+        }
+    }
+
     private ExportWarehouseItemDto? _deleteCandidate;
     private ExportWarehouseItemDto? _locationCandidate;
     private int _activeLocation=4, _newLocation=4;

@@ -9,11 +9,12 @@ namespace TORSEPAN.Infrastructure.Services;
 
 public sealed class ProductionRollbackService(TORSEPANDbContext db) : IProductionRollbackService
 {
-    public async Task<bool> RollbackBowlAsync(Guid bowlId, CancellationToken ct)
+    public async Task<bool> RollbackBowlAsync(Guid bowlId, CancellationToken ct, ProductionStage? expectedStage = null)
     {
         var bowl = await db.Bowls.Include(x => x.TopAssemblies).Include(x => x.BottomAssemblies)
             .FirstOrDefaultAsync(x => x.Id == bowlId, ct);
-        if (bowl is null || bowl.TopAssemblies.Any() || bowl.BottomAssemblies.Any()) return false;
+        if (bowl is null || (expectedStage.HasValue && bowl.Stage != expectedStage.Value) ||
+            bowl.TopAssemblies.Any() || bowl.BottomAssemblies.Any()) return false;
         var transition = bowl.Stage switch
         {
             ProductionStage.WaitingForShape => (ProductionStage.WaitingForDimple, ProductionAction.Dimple),
