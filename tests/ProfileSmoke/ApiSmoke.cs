@@ -141,8 +141,8 @@ internal static class ApiSmoke
         "retrying an expense saves it only once");
   var report = Value<MyPayrollDto>(await As(owner).Payroll(today, today));
   Check(report.CanManageExpenses && report.Expenses.Single().Title == request.Title &&
-        report.ExpenseTotal == request.AmountToman && report.NetTotal == report.Total - request.AmountToman,
-        "the selected payroll range deducts the owner expense once at its original toman amount");
+        report.ExpenseTotal == request.AmountToman && report.NetTotal == report.Total + request.AmountToman,
+        "the selected payroll range adds the owner expense once at its original toman amount");
   Check(Value<MyPayrollDto>(await As(owner).Payroll(today.AddDays(-1), today.AddDays(-1))).ExpenseTotal == 0 &&
         !Value<MyPayrollDto>(await As(other).Payroll(today, today)).CanManageExpenses,
         "expenses stay private and outside other reporting dates");

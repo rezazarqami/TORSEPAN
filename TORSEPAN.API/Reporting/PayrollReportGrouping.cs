@@ -52,6 +52,17 @@ public static class PayrollReportGrouping
     private static string CanonicalFamily(string? value) => Regex.Replace(value ?? "",
         @"\bD\s*Kurd\s*[-–]?\s*Cyclops\b", "D Kurd Cyclops", RegexOptions.IgnoreCase);
 
+    public static PayrollLine ForWageReport(PayrollLine line)
+    {
+        var scale = line.Action is 2 or 3 or 6 or 7 ? NormalizeTitle(line.ScaleName) : line.ScaleName;
+        if (line.Action == 7)
+        {
+            // The total note count identifies the wage row. The production summary retains the shell split.
+            scale = Regex.Replace(scale, @"(?<=\d نوت)\s*\u200E?\((?:\s*\d+\s*\+\s*\d+\s*|رو:[^()]*)\)\u200E?\s*$", "");
+        }
+        return line with { MaterialId = null, MaterialName = "", ScaleName = scale };
+    }
+
     public static List<PayrollLine> Merge(IEnumerable<PayrollLine> lines) => lines
         .Select(x => x with { ScaleName = x.Action is 2 or 3 or 6 or 7 ? NormalizeTitle(x.ScaleName) : x.ScaleName, IsCustom = false })
         .GroupBy(x => new { x.UserId, x.Action, x.MaterialId, Material = x.MaterialName.Trim(), x.BowlType,

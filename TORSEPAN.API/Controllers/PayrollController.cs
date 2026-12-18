@@ -394,16 +394,17 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
         Guid? expenseOwnerId = null, IReadOnlyList<PersonalExpense>? expenses = null)
     {
         string Bowl(int? type) => type == 1 ? "کاسه رو" : type == 2 ? "کاسه زیر" : "";
-        string Desc(PayrollLine x) => string.Join(" - ", new[] { x.ActionTitle, x.MaterialName, Bowl(x.BowlType), PdfScaleTitle(x.ScaleName) }
+        string Desc(PayrollLine x) => string.Join(" - ", new[] { x.ActionTitle, Bowl(x.BowlType), PdfScaleTitle(x.ScaleName) }
             .Where(v => !string.IsNullOrWhiteSpace(v)));
         var reportLines = PayrollReportGrouping.Merge(c.Lines);
         var scales = reportLines.Where(x => !x.IsExport && x.Action == 7 && !string.IsNullOrWhiteSpace(x.ScaleName))
             .GroupBy(x => x.ScaleName).OrderBy(x => x.Key)
             .Select(x => new { x.Key, Count = x.Sum(y => y.Count), Codes = x.SelectMany(y => y.UnknownCodes ?? []).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(code => code).ToList() }).ToList();
-        var payable = reportLines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName)).ToList();
-        var appliedRates = c.Lines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName)).Select(x => x with { ScaleName = x.Action is 2 or 3 or 6 or 7 ? PayrollReportGrouping.NormalizeTitle(x.ScaleName) : x.ScaleName })
-            .OrderBy(x => x.IsExport).ThenBy(x => ActionOrder(x.Action)).ThenBy(x => x.BowlType)
-            .ThenBy(x => x.MaterialName).ThenBy(x => x.ScaleName)
+        var wageLines = c.Lines.Where(x => !PayrollEligibility.IsWorkshopManager(x.UserName))
+            .Select(PayrollReportGrouping.ForWageReport).ToList();
+        var payable = PayrollReportGrouping.Merge(wageLines);
+        var appliedRates = wageLines.OrderBy(x => x.IsExport).ThenBy(x => ActionOrder(x.Action))
+            .ThenBy(x => x.BowlType).ThenBy(x => x.ScaleName)
             .GroupBy(x => new { Description = Desc(x), x.IsExport, x.Rate })
             .Select(x => new { Title = (x.Key.IsExport ? "صادراتی — " : "عادی — ") + x.Key.Description, x.Key.Rate, Codes = x.SelectMany(y => y.UnknownCodes ?? []).Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(code => code).ToList() })
             .ToList();
@@ -565,12 +566,12 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
             foreach (var line in lines)
                 Item((line.IsExport ? "صادراتی — " : "") + describe(line), line.Count.ToString("N0"), line.Total, line.UnknownCodes);
             foreach (var expense in expenses)
-                Item(expense.Title, "—", -expense.AmountToman);
+                Item(expense.Title, "—", expense.AmountToman);
 
             table.Cell().ColumnSpan(2).Background(Colors.Green.Lighten4).Element(Cell)
-                .Text(expenses.Count > 0 ? "مانده پس از هزینه‌ها" : "جمع دستمزد").FontSize(8).Bold();
+                .Text(expenses.Count > 0 ? "جمع قابل پرداخت با هزینه‌ها" : "جمع دستمزد").FontSize(8).Bold();
             table.Cell().Background(Colors.Green.Lighten4).Element(Cell).AlignLeft().ContentFromLeftToRight()
-                .Text((lines.Sum(x => x.Total) - expenses.Sum(x => x.AmountToman)).ToString("N0")).FontSize(8).Bold();
+                .Text((lines.Sum(x => x.Total) + expenses.Sum(x => x.AmountToman)).ToString("N0")).FontSize(8).Bold();
         });
 
         static IContainer Cell(IContainer cell) => cell.BorderBottom(0.5f).BorderColor(Colors.Green.Lighten3)

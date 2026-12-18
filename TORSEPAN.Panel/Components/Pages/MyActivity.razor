@@ -101,8 +101,8 @@ else
                 @if (_payroll.CanManageExpenses && _payroll.NetTotal.HasValue)
                 {
                     <div class="payroll-lines">
-                        <article class="expense-line"><strong>هزینه‌های بازه</strong><b>@_payroll.ExpenseTotal.ToString("N0") <small>تومان</small></b></article>
-                        <article class="expense-line"><strong>مانده پس از هزینه‌ها</strong><b>@_payroll.NetTotal.Value.ToString("N0") <small>تومان</small></b></article>
+                        <article class="expense-line"><strong>هزینه‌های قابل بازپرداخت</strong><b>@_payroll.ExpenseTotal.ToString("N0") <small>تومان</small></b></article>
+                        <article class="expense-line"><strong>جمع قابل پرداخت با هزینه‌ها</strong><b>@_payroll.NetTotal.Value.ToString("N0") <small>تومان</small></b></article>
                     </div>
                 }
                 @if (_payroll.Lines.Count == 0) { <p class="account-empty">در این بازه دستمزدی ثبت نشده است.</p> }

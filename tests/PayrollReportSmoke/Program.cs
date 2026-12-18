@@ -134,6 +134,22 @@ Check(c.Lines.Where(x => x.ScaleName.Contains("نامشخص")).All(x => x.Unknow
 Check(c.Lines.Single(x => x.Action == 6 && x.BowlType == 1 && x.ScaleName.Contains("نامشخص")).UnknownCodes!.SequenceEqual(["TEST-UNKNOWN"]), "unknown tune row identifies its bowl, not unrelated instruments");
 Check(c.Lines.Where(x => x.Action == 7 && x.ScaleName.Contains("نامشخص")).SelectMany(x => x.UnknownCodes!).OrderBy(x => x).SequenceEqual(["TEST-UNKNOWN", "TEST-UNKNOWN-BOTTOM"]), "fine tune rows identify instruments with either side unknown");
 Check(c.Lines.Where(x => !x.ScaleName.Contains("نامشخص")).All(x => x.UnknownCodes is not { Count: > 0 }), "known rows do not receive unrelated warning codes");
+var steel = Line("D Kurd — 9 نوت", 2);
+var velvet = steel with { MaterialId = Guid.NewGuid(), MaterialName = "VELVET", Count = 3, Rate = 500_000m, Total = 1_500_000m };
+var compact = PayrollReportGrouping.Merge(new[]
+{
+    steel, velvet, velvet with { ScaleName = "Hijaz — 9 نوت" },
+    steel with { IsExport = false }, steel with { BowlType = 2 }, steel with { Action = 3 }
+}.Select(PayrollReportGrouping.ForWageReport));
+Check(compact.Count == 5 && compact.Single(x => x.Count == 5) is { Total: 5_500_000m, MaterialName: "" },
+    "PDF combines steel and velvet for one operation, scale and note count while preserving payable amounts");
+var fineTunes = PayrollReportGrouping.Merge(new[]
+{
+    steel with { Action = 7, BowlType = null, ScaleName = "D Kurd — 12 نوت \u200E(9+3)\u200E" },
+    velvet with { Action = 7, BowlType = null, ScaleName = "D Kurd — 12 نوت (10+2)" }
+}.Select(PayrollReportGrouping.ForWageReport));
+Check(fineTunes.Single() is { Count: 5, ScaleName: "D Kurd — 12 نوت" },
+    "PDF groups fine tuning by total note count and scale");
 var unknownMerged = PayrollReportGrouping.Merge([
     Line("D Kurd — تعداد نوت نامشخص", 2) with { UnknownCodes = ["A-1", "A-2"] },
     Line("D Kurd — تعداد نوت نامشخص", 1) with { UnknownCodes = ["A-2", "A-3"] }]);
@@ -163,6 +179,8 @@ if (output is not null)
         return new PayrollLine(person.Id, person.FullName, person.DisplayOrder, action, label, null,
             i == 1 ? "Stainless Steel" : "", bowl, null, notes, count, rate, count * rate, i == 5);
     })).ToList();
+    var sampleOwnerLine = lines.First(x => x.UserId == people[0].Id);
+    lines.Add(sampleOwnerLine with { MaterialId = Guid.NewGuid(), MaterialName = "VELVET", Count = 3, Total = 900_000m });
     var sample = c with { From = new(2026, 11, 22), To = new(2026, 12, 18), Users = people,
         Lines = lines, UnknownInstruments = [], HandpanCodes = ["TP-101", "TP-102", "TP-103", "TP-104"] };
     var expenses = new List<PersonalExpense>

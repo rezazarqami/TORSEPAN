@@ -135,7 +135,7 @@ public sealed class MyActivityController(TORSEPANDbContext db, IConfiguration? c
         var total = lines.Sum(x => x.Total);
         return Ok(new { Enabled = true, From = start, To = end, Total = total, Lines = lines,
             CanManageExpenses = canManageExpenses, Expenses = expenses, ExpenseTotal = expenseTotal,
-            NetTotal = canManageExpenses ? total - expenseTotal : (decimal?)null });
+            NetTotal = canManageExpenses ? total + expenseTotal : (decimal?)null });
     }
 
     [HttpPut("expenses/{id:guid}"), Authorize(Roles = "Administrator")]
