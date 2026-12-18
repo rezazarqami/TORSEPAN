@@ -394,8 +394,11 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
         Guid? expenseOwnerId = null, IReadOnlyList<PersonalExpense>? expenses = null)
     {
         string Bowl(int? type) => type == 1 ? "کاسه رو" : type == 2 ? "کاسه زیر" : "";
-        string Desc(PayrollLine x) => string.Join(" - ", new[] { x.ActionTitle, Bowl(x.BowlType), PdfScaleTitle(x.ScaleName) }
-            .Where(v => !string.IsNullOrWhiteSpace(v)));
+        string Desc(PayrollLine x) => string.Join("، ", new[]
+        {
+            string.Join(" ", new[] { x.ActionTitle, Bowl(x.BowlType) }.Where(v => !string.IsNullOrWhiteSpace(v))),
+            x.Action is 2 or 3 or 6 or 7 ? PdfScaleTitle(x.ScaleName) : IsolatePdfLatin(x.ScaleName)
+        }.Where(v => !string.IsNullOrWhiteSpace(v)));
         var reportLines = PayrollReportGrouping.Merge(c.Lines);
         var scales = reportLines.Where(x => !x.IsExport && x.Action == 7 && !string.IsNullOrWhiteSpace(x.ScaleName))
             .GroupBy(x => x.ScaleName).OrderBy(x => x.Key)
@@ -581,18 +584,26 @@ public sealed class PayrollController(TORSEPANDbContext db, IHttpClientFactory h
     private static string PdfScaleTitle(string? value)
     {
         if (string.IsNullOrWhiteSpace(value)) return "";
-        var text = value.Trim().Replace("نت", "نوت");
-        var match = Regex.Match(text, @"^(?<total>\d+)\s*نوت(?:\s*\((?<first>\d+)\s*\+\s*(?<second>\d+)\))?(?<rest>.*)$");
-        if (!match.Success) return text;
-        var result = $"{match.Groups["total"].Value} نوت";
-        if (match.Groups["first"].Success && match.Groups["second"].Success)
-        {
-            var first = int.Parse(match.Groups["first"].Value, CultureInfo.InvariantCulture);
-            var second = int.Parse(match.Groups["second"].Value, CultureInfo.InvariantCulture);
-            result += $" \u200E({Math.Max(first, second)}+{Math.Min(first, second)})\u200E";
-        }
-        return result + match.Groups["rest"].Value;
+        var text = value.Trim();
+        var match = Regex.Match(text,
+            @"^(?:(?<scale>.+?)\s+—\s+)?(?:(?<count>[0-9۰-۹٠-٩]+)\s*ن(?:و)?ت|(?<unknown>تعداد ن(?:و)?ت نامشخص))(?<detail>\s+.*)?$");
+        if (!match.Success) return IsolatePdfLatin(text);
+
+        var notes = match.Groups["unknown"].Success ? "تعداد نوت نامشخص" : $"{PersianDigits(match.Groups["count"].Value)} نوت";
+        var detail = match.Groups["detail"].Value.Trim();
+        if (detail.Length > 0) notes += " " + IsolatePdfLatin(detail);
+        var scale = IsolatePdfLatin(match.Groups["scale"].Value);
+        return scale.Length == 0 ? notes : $"{notes}، {scale}";
     }
+
+    private static string PersianDigits(string value) =>
+        string.Concat(value.Select(digit => (char)('۰' + (int)char.GetNumericValue(digit))));
+
+    // Keep English scale names and their pitch numbers in a single left-to-right run inside the RTL line.
+    private static string IsolatePdfLatin(string value) => Regex.Replace(value,
+        @"[A-Za-z][A-Za-z0-9#♯♭+./-]*(?:[ \t]+[A-Za-z0-9#♯♭+./-]+)*",
+        run => $"\u2066{run.Value}\u2069");
+
     private static int ActionOrder(int action) => action switch { 2 => 1, 3 => 2, 13 => 3, 5 => 4, 6 => 5, 7 => 6, 8 => 7, _ => 99 };
     private static string Title(ProductionAction action) => action switch { ProductionAction.Dimple => "دیمپل", ProductionAction.Shape => "شیپ", ProductionAction.Design => "دیزاین", ProductionAction.Glue => "چسب", ProductionAction.Tune => "تیون", ProductionAction.FineTune => "فاین تیون", ProductionAction.QualityCheck => "کنترل کیفیت", _ => action.ToString() };
 }

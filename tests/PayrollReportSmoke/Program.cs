@@ -159,6 +159,13 @@ Check(PayrollReportGrouping.Merge([legacyLine!]).Single().Count == 9, "old payme
 QuestPDF.Settings.License = LicenseType.Community;
 using (var font = typeof(PayrollController).Assembly.GetManifestResourceStream("TORSEPAN.API.Assets.Vazirmatn-Regular.ttf")!) FontManager.RegisterFont(font);
 var charts = new ProductionAnalytics(c.From,c.To,0,0,0,0,0,0,0,0,[],[],[],0,0,0,0,[],[],[]);
+var scaleTitle = typeof(PayrollController).GetMethod("PdfScaleTitle", BindingFlags.NonPublic | BindingFlags.Static)!;
+string PdfScale(string title) => (string)scaleTitle.Invoke(null, [title])!;
+Check(PdfScale("A2 Hijaz — 9 نوت") == "۹ نوت، \u2066A2 Hijaz\u2069" &&
+      PdfScale("F# pygmy — 12 نوت") == "۱۲ نوت، \u2066F# pygmy\u2069",
+    "RTL payroll text keeps the Persian note count together and isolates the scale name");
+Check(PdfScale("2 نت") == "۲ نوت" && PdfScale("D Kurd — تعداد نوت نامشخص") == "تعداد نوت نامشخص، \u2066D Kurd\u2069",
+    "count-only and unknown-note payroll text is readable");
 var buildPdf = typeof(PayrollController).GetMethod("BuildPdf", BindingFlags.NonPublic | BindingFlags.Static)!;
 var bytes = (byte[])buildPdf.Invoke(null, [c with { Lines = c.Lines.Concat(originals).ToList() }, charts, null, null])!;
 Check(bytes.Length > 1000, "actual payroll PDF renders with unknown codes and grouped operations");
@@ -172,7 +179,8 @@ if (output is not null)
     {
         var action = person.DisplayOrder == 0 ? (i < 2 ? 6 : 7) : new[] { 2, 3, 5, 6, 7, 8 }[i];
         var label = action switch { 2 => "دیمپل", 3 => "شیپ", 5 => "چسب", 6 => "تیون", 7 => "فاین تیون", _ => "کنترل کیفیت" };
-        var notes = action is 2 or 3 or 6 or 7 ? $"D Kurd — {9 + i} نوت" : "";
+        var scaleName = person.DisplayOrder == 0 && i == 0 ? "A2 Hijaz" : i == 3 ? "F# pygmy" : "D Kurd";
+        var notes = action is 2 or 3 or 6 or 7 ? $"{scaleName} — {9 + i} نوت" : "";
         var bowl = action is 2 or 3 or 6 ? (int?)(i % 2 + 1) : null;
         var count = 5 + i + person.DisplayOrder % 3;
         var rate = 300_000m + 125_000m * i;
