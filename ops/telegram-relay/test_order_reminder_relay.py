@@ -62,6 +62,10 @@ class DeliveryTests(unittest.TestCase):
                 with send({"deliveryKey": KEY, "text": "پیام"}) as response:
                     self.assertEqual(json.load(response), {"status": "sent"})
                 delivery.assert_called_once()
+                report_key = "work-plan:20261220:1"
+                with send({"deliveryKey": report_key, "text": "نتیجهٔ برنامهٔ کاری"}) as response:
+                    self.assertEqual(json.load(response), {"status": "sent"})
+                delivery.assert_called_with(os.environ["ORDER_RELAY_DB"], report_key, "نتیجهٔ برنامهٔ کاری")
             finally:
                 server.shutdown()
                 server.server_close()

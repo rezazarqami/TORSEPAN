@@ -13,6 +13,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.JSInterop;
 using TORSEPAN.API.Controllers;
+using TORSEPAN.API.Services;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
 using TORSEPAN.Infrastructure.Persistence;
@@ -73,6 +74,41 @@ controller.HttpContext.User=Identity(manager.Id,"ProductionManager");
 var oldRevision=Day(await controller.Get(day.AddDays(2),true)).Users.Single(x=>x.UserId==foad.Id).Revision;
 Check(await controller.Save(new(day.AddDays(2),false,[Row(foad.Id,12,3,oldRevision)]),default) is OkObjectResult,"future dated daily revision saved");
 Check(Day(await controller.Get(day.AddDays(1),false)).Users.Single(x=>x.UserId==foad.Id).Tasks[0].Target==8 && Day(await controller.Get(day.AddDays(2),false)).Users.Single(x=>x.UserId==foad.Id).Tasks[0].Target==12,"later revision preserves historical daily plan");
+
+var cutoff = WorkPlanTelegramReport.CutoffUtc(day);
+Check(cutoff == new DateTime(2026, 10, 28, 16, 30, 0, DateTimeKind.Utc), "20:00 Tehran is 16:30 UTC");
+var tuner = new User("tuner", "تیونر نمونه"); tuner.SetRole("Tuner"); db.Users.Add(tuner);
+await db.SaveChangesAsync();
+Check(await controller.Save(new(day, true, [new(tuner.Id, null,
+    [new("6:1", "", 2), new("6:2", "", 1)], "")]), default) is OkObjectResult, "tuner's one-day targets saved");
+foreach (var (bowl, action, when) in new[]
+{
+    (topBowl, ProductionAction.Tune, cutoff.AddMinutes(-2)),
+    (topBowl, ProductionAction.Tune, cutoff.AddMinutes(-1)),
+    (bottomBowl, ProductionAction.Tune, cutoff.AddMinutes(1)),
+    (topBowl, ProductionAction.FineTune, cutoff.AddMinutes(-1))
+})
+{
+    var entry = new ProductionEvent(null, null, bowl.Id, tuner.Id, action, EventResult.Completed, null, "Completed");
+    entry.ChangeEventDate(when);
+    db.ProductionEvents.Add(entry);
+}
+await db.SaveChangesAsync();
+var daily = await new WorkPlanResults(db).ReadAsync(day, null, false, default, cutoff);
+var dailyTuner = daily.People.Single(person => person.Result.UserId == tuner.Id);
+Check(dailyTuner.TuneCount == 2 && dailyTuner.FineTuneCount == 1
+    && dailyTuner.Result.Tasks[0].Passed == true && dailyTuner.Result.Tasks[1].Passed == false,
+    "Telegram totals and target status exclude operations after 20:00");
+Check(Day(await controller.Get(day, false)).Users.Single(person => person.UserId == tuner.Id).Tasks[1].Passed == true,
+    "panel continues to show results for the whole Tehran day");
+var message = WorkPlanTelegramReport.BuildMessages(daily).Single();
+Check(message.Contains("تیون: 2 | فاین‌تیون: 1") && message.Contains("✅ تیون کاسه رو — 2 از 2")
+    && message.Contains("❌ تیون کاسه زیر — 0 از 1") && message.Contains("برنامهٔ بدون هدف تعدادی"),
+    "Telegram message includes totals, per-task completion and notes-only status");
+var pages = WorkPlanTelegramReport.BuildMessages(daily with { People = Enumerable.Repeat(dailyTuner, 100).ToArray() });
+Check(pages.Count > 1 && pages.All(part => part.Length <= WorkPlanTelegramReport.MaxMessageLength)
+    && pages.Sum(part => part.Split("تیونر نمونه").Length - 1) == 100,
+    "long Telegram reports preserve all rows within message limits");
 
 await using var authServices = new ServiceCollection().AddLogging().AddAuthorizationCore().BuildServiceProvider();
 var policyProvider=authServices.GetRequiredService<IAuthorizationPolicyProvider>(); var auth=authServices.GetRequiredService<IAuthorizationService>();
