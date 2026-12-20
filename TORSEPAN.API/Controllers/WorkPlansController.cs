@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using TORSEPAN.Domain.Entities;
 using TORSEPAN.Domain.Enums;
-using TORSEPAN.Domain.Production;
+using TORSEPAN.API.Services;
 using TORSEPAN.Infrastructure.Persistence;
 
 namespace TORSEPAN.API.Controllers;
@@ -16,9 +16,9 @@ public sealed class WorkPlansController(TORSEPANDbContext db) : ControllerBase
     public sealed record TaskLine(string Key, string Label, int Target);
     public sealed record SaveRow(Guid UserId, Guid? Revision, List<TaskLine> Tasks, string Notes);
     public sealed record SaveRequest(DateTime Date, bool IsException, List<SaveRow> Users);
-    private static DateTime Today => DateTime.UtcNow.AddHours(3.5).Date;
+    private static DateTime Today => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, WorkPlanResults.Tehran).Date;
     private static bool ValidDate(DateTime date) => date.Year >= 1900 && date.Year < 9998;
-    private static string[] Roles(User user) => user.UserRoles.Select(x => x.Role.Name).Append(user.Role).Distinct().ToArray();
+    internal static string[] Roles(User user) => user.UserRoles.Select(x => x.Role.Name).Append(user.Role).Distinct().ToArray();
     public static List<TaskLine> Options(IEnumerable<string> roles)
     {
         var result = new List<TaskLine>();
@@ -54,30 +54,8 @@ public sealed class WorkPlansController(TORSEPANDbContext db) : ControllerBase
     {
         day = day.Date;
         if (!ValidDate(day)) return BadRequest(new { Message = "تاریخ معتبر انتخاب کنید." });
-        var users = await db.Users.AsNoTracking().Include(x => x.UserRoles).ThenInclude(x => x.Role)
-            .Where(x => !x.IsDeleted && (!ownId.HasValue || x.Id == ownId)).OrderBy(x => x.DisplayOrder).ThenBy(x => x.FullName).ToListAsync(ct);
-        users = users.Where(x => !Roles(x).Contains("ProductionManager")).ToList();
-        var ids = users.Select(x => x.Id).ToArray();
-        var plans = await db.WorkPlans.AsNoTracking().Where(x => ids.Contains(x.UserId) && x.EffectiveDate <= day).ToListAsync(ct);
-        var start = DateTime.SpecifyKind(day.AddHours(-3.5), DateTimeKind.Utc);
-        var end = start.AddDays(1);
-        var actual = await db.ProductionEvents.AsNoTracking().Where(x => ids.Contains(x.UserId) && x.EventDate >= start && x.EventDate < end
-            && x.Result == EventResult.Completed && !x.Description.StartsWith("NOTE:") && !x.Description.StartsWith("LEGACY_STOCK:") && x.Description != "Released from glue room")
-            .WithoutFineTuneRework(db.ProductionEvents)
-            .GroupBy(x => new { x.UserId, x.Action, BowlType = x.Bowl != null ? (int)x.Bowl.BowlType : 0 })
-            .Select(g => new { g.Key.UserId, g.Key.Action, g.Key.BowlType, Count = g.Count() }).ToListAsync(ct);
-        var rows = users.Select(u => {
-            var plan = Resolve(plans, u.Id, day, recurringOnly);
-            var tasks = plan is null ? Options(Roles(u)) : JsonSerializer.Deserialize<List<TaskLine>>(plan.TasksJson)!;
-            return new { UserId = u.Id, u.FullName, u.Title, u.IsActive, Roles = Roles(u), HasPlan = plan != null,
-                plan?.Revision, EffectiveDate = plan?.EffectiveDate, IsException = plan?.IsException ?? false, Notes = plan?.Notes ?? "",
-                Options = Options(Roles(u)), Tasks = tasks.Select(t => {
-                    var parts = t.Key.Split(':'); var action = int.Parse(parts[0]); var bowl = int.Parse(parts[1]);
-                    var count = actual.Where(a => a.UserId == u.Id && (int)a.Action == action && (bowl == 0 || a.BowlType == bowl)).Sum(a => a.Count);
-                    return new { t.Key, t.Label, t.Target, Actual = count, Passed = plan != null && t.Target > 0 ? (bool?)(count >= t.Target) : null };
-                }) };
-        });
-        return Ok(new { Date = day, Users = rows });
+        var report = await new WorkPlanResults(db).ReadAsync(day, ownId, recurringOnly, ct);
+        return Ok(new { report.Date, Users = report.People.Select(person => person.Result) });
     }
 
     [HttpPut, Authorize(Roles = "Administrator,ProductionManager")]

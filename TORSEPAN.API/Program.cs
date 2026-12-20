@@ -56,6 +56,7 @@ builder.Services.AddSwaggerGen(options =>
 builder.Services.AddApplication();
 
 builder.Services.AddInfrastructure(builder.Configuration);
+builder.Services.AddHostedService<WorkPlanTelegramReport>();
 
 builder.Services.AddRateLimiter(options => {
     options.RejectionStatusCode = 429;

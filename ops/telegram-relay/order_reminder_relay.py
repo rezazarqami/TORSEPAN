@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Authenticated, durable delivery receipts for Torsepan's order reminders.
+"""Authenticated, durable delivery receipts for Torsepan's order reminders and work plan reports.
 
 Run alongside the existing backup relay; no changes to backup/photo handling.
 Requires only Python's standard library. Destination and credentials come from
@@ -87,7 +87,7 @@ class Handler(BaseHTTPRequestHandler):
                 return
             body = json.loads(self.rfile.read(length))
             key, text = body.get("deliveryKey"), body.get("text")
-            if not isinstance(key, str) or not re.fullmatch(r"order:[0-9a-f]{32}:[1-4]", key):
+            if not isinstance(key, str) or not re.fullmatch(r"(?:order:[0-9a-f]{32}:[1-4]|work-plan:[0-9]{8}:[1-9][0-9]{0,3})", key):
                 raise ValueError()
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 4000:
                 raise ValueError()

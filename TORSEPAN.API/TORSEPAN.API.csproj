@@ -26,6 +26,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="Assets\Vazirmatn-Regular.ttf" />
+    <InternalsVisibleTo Include="WorkPlansSmoke" />
   </ItemGroup>
 
 </Project>
